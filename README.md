@@ -1,4 +1,96 @@
-# RFQ pipeline: de TRANSOPTR a Warp
+# RFQ · de TRANSOPTR a WARP
+
+## Inicio rápido para MIRFQ1
+
+Edita [configs/mirfq1.yaml](configs/mirfq1.yaml) para definir el diseño,
+las vanes, el campo aplicado, la fuente continua de protones, la carga
+espacial y los planos de diagnóstico. El archivo DAT de TRANSOPTR aporta
+la plantilla de óptica. Los TOML anteriores siguen disponibles por separado.
+
+Desde la raíz del repositorio, con Miniforge y el entorno `warp_2` instalado:
+
+```bash
+source scripts/activate_rfq.sh
+python run_rfq.py mirfq1.yaml
+```
+
+En una instalación nueva necesitas Accelerator WARP, Python 3.11 o posterior,
+los paquetes de `python -m pip install -e .`, gfortran y TRANSOPTR compilado.
+El script de activación usa `RFQ_ENV` si el entorno tiene otro nombre.
+[scripts/runoptr.sh](scripts/runoptr.sh) enlaza los objetos de
+`$HOME/work1/transoptr-master/src`. Si están en otro lugar, define
+`TRANSOPTR_SRC` con el directorio de los archivos `.o`. También puedes
+especificar otro lanzador en `transoptr.command`. Las rutas de entrada del
+YAML se resuelven desde la raíz. Usa un proceso independiente por etapa WARP.
+
+## Ejecutar una sola etapa
+
+| Comando | Resultado |
+|---|---|
+| `python run_rfq.py mirfq1.yaml --design` | Diseño y verificación de fase con TRANSOPTR |
+| `python run_rfq.py mirfq1.yaml --geometry` | Perfiles convertidos en cuatro vanes, manifiesto y mallas |
+| `python run_rfq.py mirfq1.yaml --field` | Mapa externo normalizado y comparación axial |
+| `python run_rfq.py mirfq1.yaml --tracking` | Nueva corrida CW en WARP con el mapa existente |
+| `python run_rfq.py mirfq1.yaml --analysis` | Análisis de la última corrida terminada |
+| `python run_rfq.py mirfq1.yaml --analysis --run 2` | Reprocesar run_002 con la configuración guardada |
+
+Sin opciones se preparan las etapas faltantes, se lanza un nuevo tracking y se
+analiza. Con una opción se requiere que las etapas previas estén disponibles.
+El programa muestra la ubicación del registro de cada etapa. Los identificadores
+de diseño, geometría y campo dependen de sus parámetros y de las entradas
+anteriores. Cambiar la corriente o el número de partículas reutiliza el campo.
+Para forzar un cálculo independiente después de cambiar código, ejecutables o
+librerías, elige otro `project.name`. Evita ejecutar dos preparaciones simultáneas
+del mismo caso.
+
+El caso de referencia usa 30 keV, 162 MHz, 55.2 kV y una corriente nominal CW
+de 10 mA. TRANSOPTR conserva la corriente de referencia de su plantilla.
+La fase de WARP se deriva de `rf.tracking_phase_deg` restando 90 grados.
+Elige `geometry.method: triangles` o `native`. Para incluir el campo propio
+activa `space_charge.enabled`. Con `space_charge.vanes: native`, las vanes
+están a tierra en el cálculo de Poisson y el mapa RF se aplica una sola vez.
+Los valores de `external_field.mesh` y `space_charge.mesh` son independientes.
+
+Para una prueba de entrada usa una copia del YAML con `injection_periods: 1`
+y `coast_periods: 0`. Una prueba tan corta no determina la transmisión final.
+
+## Organización de archivos
+
+```text
+outputs/MIRFQ1/
+  design/<id>/                  # perfiles y verificación
+  geometry/<id>/                # STL, NPZ y manifiesto
+  fields/triangles/<id>/        # fieldmap.h5, comparación y residual
+  fields/native/<id>/
+  runs/run_001/
+    config.yaml                 # caso utilizado
+    inputs.json                 # valores convertidos y rutas de artefactos
+    metadata.json               # estado, versiones, commit y segundos
+    simulation.log
+    particles_final.npz
+    particles_final.json
+    crossings.csv
+    crossings.png
+    validation.csv
+    summary.json
+    figures/validation.png
+```
+
+El análisis cuenta el primer cruce hacia delante por PID en cada plano.
+La transmisión y la captura usan como denominador todas las partículas
+inyectadas. La captura usa la energía objetivo y `diagnostics.capture_tolerance`.
+Reprocesar una corrida actualiza únicamente sus resultados de análisis.
+
+El diseño iterativo vive en `rfq_transop_design/`. En `src/rfq_pipeline/`,
+`case.py` traduce unidades y `workflow.py` coordina las etapas. Los paquetes
+`design/`, `geometry/`, `fields/`, `tracking/`, `space_charge/` y
+`diagnostics/` agrupan los cálculos. Las rutas originales de importación se
+conservan para los scripts existentes.
+
+---
+
+# Referencia de los comandos anteriores y ejemplos ISAC2
+
 
 ## Campo externo y vanes aterrizadas durante el tracking
 

@@ -1,0 +1,54 @@
+"""Translate one case into the existing TRANSOPTR and Warp inputs."""
+from copy import deepcopy
+from pathlib import Path
+import re
+
+import yaml
+
+
+def load_case(path):
+    case = yaml.safe_load(Path(path).read_text())
+    name = case["project"]["name"]
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+        raise ValueError("Invalid project.name")
+    if case["geometry"]["method"] not in ("native", "triangles"):
+        raise ValueError("geometry.method must be native or triangles")
+    if case["tracking"]["mode"] != "continuous":
+        raise ValueError("The unified workflow supports continuous proton tracking")
+    return case
+
+
+def parameters(case, root):
+    design = deepcopy(case)
+    for key in ("project", "geometry", "external_field", "tracking", "space_charge", "diagnostics"):
+        design.pop(key)
+    rf = design["rf"]
+    rf["frequency_hz"] = rf.pop("frequency_mhz") * 1e6
+    beam = design["beam"]
+    current = beam.pop("current_ma") * 1e-3
+    radius = beam.pop("radius_mm") * 1e-3
+    sigma = beam.pop("transverse_velocity_sigma_mps")
+    runner = design["transoptr"]
+    if "/" in runner["command"]:
+        runner["command"] = str((root / runner["command"]).resolve())
+    runner["template_data"] = str((root / runner["template_data"]).resolve())
+    g = case["geometry"]
+    geometry = dict(geometry_method=g["method"], tip_radius_m=g["tip_radius_mm"]*1e-3,
+                    body_radius_m=g["body_radius_mm"]*1e-3, arc_points=g["arc_points"],
+                    intervane_voltage_v=rf["vane_voltage_kv"]*1e3)
+    field = dict(case["external_field"])
+    field["nx"], field["ny"], field["nz"] = field.pop("mesh")
+    field["domain_radius_m"] = field.pop("domain_radius_mm")*1e-3
+    field["z_min_m"] = field.pop("z_min_mm")*1e-3
+    sc = case["space_charge"]
+    nx, ny, nz = sc["mesh"]
+    tracking = dict(case["tracking"])
+    tracking.update(kinetic_energy_ev=beam["energy_initial_mev"]*1e6,
+                    beam_current_a=current, beam_radius_m=radius,
+                    transverse_velocity_sigma_mps=sigma, rf_frequency_hz=rf["frequency_hz"],
+                    intervane_voltage_v=geometry["intervane_voltage_v"],
+                    rf_phase_deg=rf["tracking_phase_deg"]-90, serial=True,
+                    space_charge=sc["enabled"], space_charge_vanes=sc["vanes"],
+                    solver_nx=nx, solver_ny=ny, solver_nz=nz,
+                    planes_m=case["diagnostics"]["planes_m"])
+    return design, geometry, field, tracking
