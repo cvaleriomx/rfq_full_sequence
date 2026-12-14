@@ -1,5 +1,65 @@
 # RFQ pipeline: de TRANSOPTR a Warp
 
+## Inyección continua en WARP
+
+El ejemplo CW utiliza el mapa 3D y las vanes de MIRFQ1. El modo de inyección
+única sigue disponible en `configs/mirfq1_warp.toml`. Los scripts originales
+de `warp_sim` no son necesarios. Se conserva la distribución transversal de
+MIRFQ1 (disco uniforme y velocidades gaussianas). La fuente continua ocupa
+una rebanada de espesor local `vz * dt` a partir de `injection_z_m`.
+
+Desde la raíz del repositorio, con Accelerator Warp disponible en el entorno,
+instala el paquete y ejecuta las pruebas. Para regenerar el diseño, instala
+TRANSOPTR y deja `runoptr.sh` en PATH o configura `transoptr.command` en el YAML.
+
+```bash
+python -m pip install -e .
+python -m unittest discover -s tests -v
+# Solo si faltan los perfiles o el mapa
+python -m rfq_transop_design.design_rfq configs/mirfq1_sections.yaml
+python -m rfq_pipeline --config configs/mirfq1_warp.toml warp-vanes
+# Plan y ejecución CW
+python -m rfq_pipeline --config configs/mirfq1_cw.toml track --dry-run
+python -m rfq_pipeline --config configs/mirfq1_cw.toml track
+```
+
+El ejemplo usa protones de 30 keV, 162 MHz y 55.2 kV entre vanes. La corriente
+nominal de 10 mA determina el peso de cada macropartícula mediante
+`I * dt / (e * particles_per_step)`. La primera corrida usa `space_charge = false`.
+Para incluir el campo propio, activa esa opción en una copia del TOML y cambia
+`output_dir` para conservar la referencia. La malla 32 × 32 × 4200 corresponde
+al solver de transporte. Las vanes interceptan partículas y el mapa contiene
+su campo externo. No se modelan cargas imagen de las vanes en el solver de
+carga espacial. La convergencia de ambas mallas queda por estudiar.
+
+El seguimiento CW es serial y mantiene la malla fija en el laboratorio.
+El paso respeta el límite de la malla y un mínimo de 150 pasos por periodo.
+Se inyectan 4 partículas por paso durante 200 periodos, seguidos por 170
+periodos de transporte sin inyección. La señal RF cubre ambos intervalos.
+Son parámetros iniciales de estudio. Comprueba que la corriente de salida se
+estabiliza y ajusta la duración antes de calcular eficiencias.
+
+En `outputs/mirfq1_cw/` se guardan los siguientes archivos.
+
+- `crossings.csv` contiene tiempo, posición y velocidad en SI, PID, dirección
+  (+1 o −1), fase en grados y peso en protones por macropartícula.
+- `crossings.png` muestra corriente por periodo y fases de los cruces hacia
+  delante cuando se detectan cruces. Incluye los transitorios.
+- `particles_final.json` resume los cruces por plano en orden directo e inverso.
+  `particles_final.npz` contiene las partículas que quedan dentro del dominio.
+
+Los cruces se interpolan entre estados consecutivos con el mismo PID. Sitúa
+cada plano a más de un paso de vuelo de cualquier superficie absorbente.
+Una partícula eliminada en ese mismo paso puede no registrarse. Para calcular
+transmisión utiliza intervalos estacionarios y considera los cruces inversos.
+El número de supervivientes al final no mide la transmisión.
+
+GitHub Actions ejecuta las pruebas numéricas y el ejemplo ISAC2. La prueba
+de deriva con 192 protones por caso se omite si falta Accelerator Warp.
+Se ejecuta localmente con y sin carga espacial. La validación física de
+MIRFQ1 requiere el mapa real y una corrida completa.
+
+
 > **Configuración actual de salida:** `mirfq1_sections.yaml` incorpora una
 > apertura suave OM de tres celdas equivalentes hasta el radio inicial del RM
 > (12 mm), entre TC y FF. Sustituye UM. Pasaron las 20 pruebas y TRANSOPTR alcanzó

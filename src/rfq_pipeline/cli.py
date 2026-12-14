@@ -148,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "track":
         field_path = config.output_dir / "fieldmap.h5"
         tracking = dict(config.section("tracking"))
+        if tracking.get("field_path"):
+            field_path = config.resolve(tracking["field_path"])
+        config.output_dir.mkdir(parents=True, exist_ok=True)
         if tracking.get("geometry_manifest"):
             tracking["geometry_manifest"] = str(config.resolve(tracking["geometry_manifest"]))
         if args.dry_run:

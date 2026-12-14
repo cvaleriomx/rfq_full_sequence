@@ -26,16 +26,27 @@ def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
         component_bytes = sum(h5[f"fields/{name}_vpm_per_v"].dtype.itemsize for name in ("ex","ey","ez"))
     speed = proton_speed(float(tracking["kinetic_energy_ev"]))
     dt = float(tracking.get("step_fraction_of_field_dz", 1.0)) * float(z[1] - z[0]) / speed
-    travel = float(z[-1] - z[0])
-    steps = int(np.ceil(travel / (speed * dt))) + 1
+    mode = tracking.get("mode", "single")
+    if mode not in ("single", "continuous"):
+        raise ValueError("Unknown tracking mode")
+    if mode == "continuous":
+        from .continuous import cw_plan
+        extra = cw_plan(tracking, z, speed, dt)
+        dt = extra["dt_s"]
+    else:
+        extra = {"particles": int(tracking["particles"])}
+        travel = float(z[-1] - z[0])
+        extra["steps"] = int(np.ceil(travel / (speed * dt))) + 1
+    steps = extra["steps"]
     return {
+        "mode": mode,
+        **extra,
         "field_shape": list(field_shape),
         "field_bounds_m": {"x": [float(x[0]), float(x[-1])], "y": [float(y[0]), float(y[-1])], "z": [float(z[0]), float(z[-1])]},
-        "particles": int(tracking["particles"]),
         "kinetic_energy_ev": float(tracking["kinetic_energy_ev"]),
         "speed_m_per_s": speed,
         "dt_s": dt,
-        "steps": steps,
+        "space_charge": bool(tracking.get("space_charge", False)),
         "rf_frequency_hz": float(tracking["rf_frequency_hz"]),
         "intervane_voltage_v": float(tracking["intervane_voltage_v"]),
         "rf_cycles_simulated": float(steps * dt * float(tracking["rf_frequency_hz"])),
@@ -44,7 +55,7 @@ def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
 
 
 def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking: dict) -> dict:
-    """Track one deterministic proton bunch through the external RFQ field."""
+    """Track a proton bunch or continuous source through the external RFQ field."""
     try:
         from .warp_vanes import load_warp
         wp = load_warp(bool(tracking.get("serial", True)))
@@ -69,7 +80,11 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     protons = wp.Species(type=wp.Proton, charge_state=1, name="protons")
     protons.ekin = float(tracking["kinetic_energy_ev"])
     protons.ibeam = float(tracking.get("beam_current_a", 0.0))
-    wp.top.npmax = int(tracking["particles"])
+    cw = plan["mode"] == "continuous"
+    wp.top.npmax = plan.get("particles_per_step", plan["particles"])
+    if cw:
+        wp.top.inject = 0
+        wp.top.ssnpid = wp.nextpid()
     wp.derivqty()
 
     wp.w3d.nx = int(tracking.get("solver_nx", 32))
@@ -88,6 +103,9 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     wp.top.dt = plan["dt_s"]
     wp.package("w3d")
     wp.generate()
+    wp.top.vbeamfrm = 0.0  # generate() may reset the window to the beam speed
+    if cw:
+        wp.top.pgroup.sw[0] = plan["macro_weight"]
     scraper = None
     if tracking.get("geometry_manifest"):
         from .warp_vanes import load_scraper_conductors
@@ -113,26 +131,31 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
         ez=ez,
     )
 
-    count = int(tracking["particles"])
-    radius = float(tracking["beam_radius_m"])
-    radial = radius * np.sqrt(rng.random(count))
-    angle = 2.0 * np.pi * rng.random(count)
-    x = radial * np.cos(angle)
-    y = radial * np.sin(angle)
-    injection_z = float(tracking.get("injection_z_m", float(z_axis[0]) + 0.25 * (z_axis[1] - z_axis[0])))
-    if not z_axis[0] < injection_z < z_axis[-1]:
-        raise ValueError("injection_z_m must be inside the field domain")
-    z = np.full(count, injection_z)
-    transverse_sigma = float(tracking.get("transverse_velocity_sigma_mps", 0.0))
-    vx = rng.normal(0.0, transverse_sigma, count)
-    vy = rng.normal(0.0, transverse_sigma, count)
-    total_speed = plan["speed_m_per_s"]
-    vz = np.sqrt(np.maximum(total_speed**2 - vx**2 - vy**2, 0.0))
-    protons.addparticles(x=x, y=y, z=z, vx=vx, vy=vy, vz=vz, lallindomain=True)
-    wp.step(int(plan["steps"]))
-
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if cw:
+        from .continuous import run_continuous
+        plan.update(run_continuous(wp, protons, tracking, plan, rng,
+                                   output_path.with_name("crossings.csv")))
+    else:
+        count = int(tracking["particles"])
+        radius = float(tracking["beam_radius_m"])
+        radial = radius * np.sqrt(rng.random(count))
+        angle = 2.0 * np.pi * rng.random(count)
+        x = radial * np.cos(angle)
+        y = radial * np.sin(angle)
+        injection_z = float(tracking.get("injection_z_m", float(z_axis[0]) + 0.25 * (z_axis[1] - z_axis[0])))
+        if not z_axis[0] < injection_z < z_axis[-1]:
+            raise ValueError("injection_z_m must be inside the field domain")
+        z = np.full(count, injection_z)
+        transverse_sigma = float(tracking.get("transverse_velocity_sigma_mps", 0.0))
+        vx = rng.normal(0.0, transverse_sigma, count)
+        vy = rng.normal(0.0, transverse_sigma, count)
+        total_speed = plan["speed_m_per_s"]
+        vz = np.sqrt(np.maximum(total_speed**2 - vx**2 - vy**2, 0.0))
+        protons.addparticles(x=x, y=y, z=z, vx=vx, vy=vy, vz=vz, lallindomain=True)
+        wp.step(int(plan["steps"]))
+
     final = {
         "x_m": protons.getx(),
         "y_m": protons.gety(),
@@ -141,6 +164,8 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
         "vy_mps": protons.getvy(),
         "vz_mps": protons.getvz(),
     }
+    if cw:
+        final["pid"] = protons.getssn()
     np.savez_compressed(output_path, **final)
     summary = dict(plan)
     summary["vane_scraper_installed"] = scraper is not None
