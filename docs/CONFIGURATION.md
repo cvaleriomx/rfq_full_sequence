@@ -1,0 +1,92 @@
+# MIRFQ1 configuration and run management
+
+[Project home](../README.md) · [Complete YAML](../configs/mirfq1.yaml) · [Parameter conversion](../src/rfq_pipeline/case.py)
+
+Start with a copy of the complete case. The launcher looks for the file at
+the supplied path first and then under `configs/`. Run from the checkout root.
+The examples below show individual edits to that copy.
+
+```bash
+cp configs/mirfq1.yaml configs/my_study.yaml
+python run_rfq.py my_study.yaml --design
+```
+
+## Parameters and units
+
+| Key | Default | Meaning |
+|---|---|---|
+| `project.name` | MIRFQ1 | Output group. Start with a letter or digit and use letters, digits, dots, underscores or hyphens. |
+| `beam.energy_initial_mev` | 0.030 | Proton kinetic energy used by both design and tracking. |
+| `beam.energy_target_mev` | 1.000 | Design target and center of the analysis energy window. |
+| `beam.energy_tolerance_mev` | 0.010 | Absolute design tolerance in MeV. |
+| `beam.current_ma` | 10 | CW source current. The TRANSOPTR reference beam follows its own input deck. |
+| `beam.radius_mm` | 1 | Radius of the uniform transverse disk at injection. |
+| `beam.transverse_velocity_sigma_mps` | 1000 | Standard deviation of each Gaussian transverse velocity component in m/s. |
+| `beam.initialization`, `beam.longitudinal_full_width_deg` | template_twiss, 90 | TRANSOPTR input optics and full phase width. WARP injects continuously. |
+| `rf.frequency_mhz` | 162 | Shared frequency, converted to Hz. |
+| `rf.vane_voltage_kv` | 55.2 | Peak voltage difference between X and Y electrodes, converted to volts. |
+| `rf.tracking_phase_deg` | −90 | Sine phase in TRANSOPTR. The WARP cosine phase is −180°. |
+| `geometry.method` | triangles | Choose `triangles` or `native`. |
+| `geometry.tip_radius_mm`, `body_radius_mm` | 2, 18 | Circular tip radius and outer radial extent. |
+| `geometry.arc_points` | 12 | Arc subdivisions in the reference mesh. Use an even value of at least four for native electrodes. |
+| `external_field.mesh` | [48, 48, 1160] | Numbers of intervals in x, y and z. Transverse counts must be even. |
+| `external_field.domain_radius_mm`, `z_min_mm` | 22, −10 | Transverse half-width of the rectangular domain and upstream limit. The downstream limit is 20 mm beyond the metal. |
+| `external_field.solver_tolerance_v`, `solver_max_iters` | 0.02, 1000 | DC multigrid convergence threshold and iteration limit. |
+| `tracking.mode`, `random_seed` | continuous, 2026 | Serial CW proton source and random number seed. |
+| `tracking.particles_per_step` | 4 | New macroparticles per injection step. |
+| `tracking.steps_per_period` | 150 | Minimum number of steps per RF period. |
+| `tracking.injection_periods`, `coast_periods` | 200, 170 | RF periods with injection, followed by periods with the source off and RF on. |
+| `tracking.injection_z_m` | 0 | Beginning of the injection slice in meters. |
+| `tracking.step_fraction_of_field_dz` | 0.1 | Spatial time-step constraint using the initial particle speed. |
+| `space_charge.enabled` | false | Enable the self-field calculation for a positive beam current. |
+| `space_charge.vanes` | native | Ground the four native vanes when enabled. Use `none` to omit internal conductors from the self-field calculation. |
+| `space_charge.mesh` | [32, 32, 4200] | WARP transport grid, also used for the self-field solve. |
+| `diagnostics.planes_m` | [0.001, 0.3, 1.0, 2.0, 2.401] | Distinct increasing crossing positions strictly inside the field domain. |
+| `diagnostics.capture_tolerance` | 0.05 | Fractional half-width around the target energy, equivalent to ±5%. |
+
+See the [TRANSOPTR guide](../rfq_transop_design/README.md) for
+`transoptr`, `iteration`, `phase_control`, `sections`, `exit`, `beam_diagnostics`
+and the synchronous phase program. Use YAML booleans and numeric values.
+The unified and standalone interfaces use different key names and units.
+
+## Three common studies
+
+1. **Change current.** Keep `project.name` and change `beam.current_ma`.
+   With space charge off, this rescales current diagnostics. For a study of
+   forces due to the beam, enable space charge. Keep the seed and source
+   sampling fixed when comparing two currents.
+2. **Compare electrode models.** Change `geometry.method` to `native` and
+   run the full command. Keep the same profiles, voltage and grid. Compare
+   `warp_design_comparison.json` and the dimensional on-axis fields.
+3. **Include grounded electrodes with an existing triangular RF map.**
+   Keep `geometry.method: triangles`, set `space_charge.enabled: true`
+   and `space_charge.vanes: native`. This uses the same applied field.
+   The scraper now follows the stepped native surface. Include this change
+   when interpreting small differences in losses.
+
+## Reuse and provenance
+
+| Change | Earliest stage that needs new output |
+|---|---|
+| Beam energy, frequency, voltage, design phase, design sections or template contents | Design |
+| Tip size, body size, arc sampling or geometry method | Geometry |
+| External mesh, box dimensions or DC solver settings | Field |
+| Source current, radius, particle count, tracking step, self-field settings or planes | Tracking |
+
+The first three stages identify inputs with a 16-character digest. The design
+key includes the converted design parameters, resolved paths and template hash.
+The geometry key includes the design identifier. The field key includes the
+geometry identifier. Reuse requires a completed stage and its primary product.
+The launcher does not hash the solver binaries, code changes or every generated
+file. Use a new project name when those change. Avoid concurrent preparation of
+the same stage in one project.
+
+Tracking always allocates a new run, including after a failed run. Use
+`--analysis --run 3` to regenerate analysis files for a completed run.
+The current YAML chooses the project. The saved run configuration supplies
+the target and tolerance. Editing today's tolerance cannot change an earlier
+run's classification. Preserve original files when exploring alternate cuts.
+
+The [workflow implementation](../src/rfq_pipeline/workflow.py) starts WARP
+stages in separate processes. The [data guide](DATA_CONTRACTS.md) lists the
+files to retain when moving a study.

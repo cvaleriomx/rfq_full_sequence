@@ -1,0 +1,101 @@
+# Field and beam models
+
+[Configuration](CONFIGURATION.md) · [Validation](VALIDATION.md) · [Data formats](DATA_CONTRACTS.md)
+
+## Voltage and phase
+
+The longitudinal coordinate is z. The X pair shares the positive DC bias and
+the Y pair shares the negative bias. For the default intervane amplitude
+$V_0=55.2$ kV, the static boundary potentials are +27.6 and −27.6 kV.
+The saved map represents one volt of X-to-Y difference. WARP applies
+
+$$
+\mathbf E_{\rm RF}(\mathbf r,t)=V_0\,\mathbf E_{\rm map}(\mathbf r)
+\cos(2\pi f t+\phi_W),\qquad \phi_W=\phi_T-90^\circ .
+$$
+
+The sine phase $\phi_T$ and cosine phase $\phi_W$ must use the same time
+origin. The map is static. The model scales it with RF time dependence and
+does not calculate a full electromagnetic cavity mode.
+
+## Two-term field
+
+The [historical table workflow](STANDALONE.md) derives the two-term
+Kapchinsky–Teplyakov coefficients from aperture $a$, modulation $m$ and
+cell length $L$. The table reader converts centimeters to meters. With
+$k=\pi/L$ and modified Bessel function $I_0$,
+
+$$
+A_{10}=\frac{m^2-1}{m^2 I_0(ka)+I_0(kma)},\qquad
+A_{01}=\frac{1-A_{10}I_0(ka)}{a^2}.
+$$
+
+The normalized potential at $r=\sqrt{x^2+y^2}$ is
+
+$$
+\frac{\Phi}{V_0}=\frac12\left[A_{01}(x^2-y^2)+
+ A_{10}I_0(kr)\cos\psi(z)\right].
+$$
+
+Spatial phase advances by π per regular cell. The analytical map generator
+interpolates the coefficient nodes and differentiates the sampled potential.
+The sectioned MIRFQ1 design has its own dense phase and exit profiles.
+Its on-axis comparison differentiates the interpolated design potential.
+
+## Electrode field and particle interception
+
+Both 3D methods use the same metal profile. The domain has a grounded
+rectangular outer boundary. WARP MultiGrid3D solves Laplace's equation
+with the electrode biases, then the code evaluates $-\nabla\Phi/V_0$.
+The normalized field is loaded once through `addnewegrd`.
+
+- **Triangles** sweeps polygonal semicircles with rectangular backs and flat
+  end caps. `wp.Triangles` receives closed meshes with clockwise exterior winding.
+- **Native** takes the mean of successive tip apertures. Each interval
+  combines a longitudinal `ZCylinder` and a `Box`. Balanced unions group
+  up to 16 intervals. Each interval has constant aperture, so the longitudinal
+  boundary is stepped. STL exports show the interpolated reference surface.
+
+The particle scraper tests a matching analytic or polygonal surface.
+A native RF map or grounded native vanes selects the stepped scraper.
+There is no metal in the downstream FF region.
+
+## Space charge
+
+With self-fields enabled, WARP computes the contribution from the simulated
+charge density. With native vanes grounded, the field decomposition is
+
+$$
+\nabla^2\Phi_{\rm SC}=-\rho/\epsilon_0,\qquad
+\Phi_{\rm SC}|_{\rm metal}=0,\qquad
+\mathbf E_{\rm total}=\mathbf E_{\rm RF}-\nabla\Phi_{\rm SC}.
+$$
+
+The homogeneous boundary includes the induced response of the conductors.
+Applying the RF bias again in this solve would double count the external
+field. The tracking mesh has transverse Dirichlet and longitudinal Neumann
+boundaries. Particles encounter absorbing domain boundaries. The lab frame
+stays fixed for continuous injection. With `vanes: none`, space charge uses
+the transport solver without internal grounded vanes.
+
+## Continuous source and timing
+
+For proton kinetic energy $K$, the source uses
+$\gamma=1+K/(m_pc^2)$ and $v_0=c\sqrt{1-\gamma^{-2}}$.
+Particles start in a uniform disk. Independent Gaussian transverse velocities
+set $v_z=\sqrt{v_0^2-v_x^2-v_y^2}$. The injection slice spans
+$[z_{\rm inj},z_{\rm inj}+v_z\Delta t)$, sampled uniformly on each step.
+
+For a requested minimum $N_{\rm RF}$ and field spacing $\Delta z$, the
+actual number of steps per period is
+
+$$
+N=\max\left(N_{\rm RF},\left\lceil\frac{v_0}{f\,s\,\Delta z}\right\rceil\right),
+\qquad \Delta t=1/(fN),
+$$
+
+where $s$ is `step_fraction_of_field_dz`. Check time-step convergence at
+the highest beam speed too. Each of the $n$ macroparticles injected per
+step represents $w=I\Delta t/(en)$ protons. With the default parameters,
+$N=150$, $\Delta t\approx41.15$ ps and $w\approx642131$.
+The 90° reference width in TRANSOPTR does not restrict the CW injection phases.

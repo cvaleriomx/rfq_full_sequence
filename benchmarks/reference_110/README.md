@@ -1,7 +1,9 @@
-# Referencia histórica de 110 celdas
+# Historical 110-cell design
 
-Se conservan el historial, la tabla de celdas y los coeficientes de la
-ejecución que estaba en `rfq_transop_design/rfq_design_output/` en el
-commit `9c612da`. El directorio completo permanece en ese commit.
-Este diseño es anterior a MIRFQ1. Evita usarlo como referencia de aceptación
-para la configuración de 132 registros.
+[Project home](../../README.md)
+
+This directory preserves the [iteration history](history.csv), [cell table](table1.txt)
+and [field coefficients](fort.75) from `rfq_transop_design/rfq_design_output/`
+at commit `9c612da`. The full generated output remains available in that commit.
+This earlier design differs from the 132-record MIRFQ1 case. Use it to inspect
+historical inputs rather than to set MIRFQ1 acceptance thresholds.

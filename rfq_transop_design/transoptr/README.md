@@ -1,16 +1,17 @@
-# RFQSC: copia local del elemento RFQ de TRANSOPTR
+# Local TRANSOPTR RFQSC element
 
-Fuente: `/home/cvalerio/work1/transoptr/transoptr-master/src/RFQ.f`.
-Autor identificado en la fuente: Olivier Shelbaya, TRIUMF.
-Se conserva la licencia GPL de la distribución en `LICENSE.txt`.
+[Design guide](../README.md) · [Fortran source](RFQSC.f) · [GPL license](LICENSE.txt)
 
-Modificaciones: 9 de septiembre de 2026. Rutinas RFQ, RFQn y SCRFQ renombradas
-RFQSC, RFQSCn y SCRFQSC para convivir con los objetos instalados. En SCRFQSC se
-sustituye BNCHARGE, una variable local sin asignación, por CURRENT de COMMON/MOM/.
-En modo 5 CURRENT contiene carga de bunch en coulombs. La fórmula QSC resultante
-es equivalente a la de SC.f en modo 5. El hash de la fuente original está en la
-cabecera y el comparador registra el hash de esta copia en comparison.json.
+This copy derives from TRANSOPTR `src/RFQ.f`, which credits Olivier Shelbaya,
+TRIUMF. The original source hash is recorded in the Fortran header.
 
-La copia se agrega al sy.f generado solo cuando `transoptr.rfq_source_override`
-está configurado. El comparador de corriente lo activa en ambos casos. No se
-modificaron archivos ni objetos de la instalación global de TRANSOPTR.
+The September 9, 2026 adaptation renamed RFQ, RFQn and SCRFQ to RFQSC,
+RFQSCn and SCRFQSC so the routines can coexist with the installed objects.
+In SCRFQSC the QSC calculation uses CURRENT from COMMON/MOM/ in place of
+the uninitialized local BNCHARGE. In mode 5 CURRENT carries the bunch charge
+in coulombs, following the convention used in SC.f.
+
+The designer includes this source in the generated `sy.f` only when
+`transoptr.rfq_source_override` is set. The fixed-geometry current comparison
+enables it for both runs and records its hash in `comparison.json`.
+The external TRANSOPTR installation remains unchanged.
