@@ -28,3 +28,4 @@ examples/surrogate_coulomb/datos/*
 examples/surrogate_coulomb/resultados/*
 !examples/surrogate_coulomb/resultados/.gitkeep
 
+/rfq_transop_design/rfq_design_output/
