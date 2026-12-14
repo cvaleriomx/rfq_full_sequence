@@ -1,5 +1,62 @@
 # RFQ pipeline: de TRANSOPTR a Warp
 
+## Campo externo y vanes aterrizadas durante el tracking
+
+Los dos cálculos se configuran por separado. Ejecuta cada comando en un
+proceso independiente de WARP. Los ejemplos reutilizan los perfiles generados
+por TRANSOPTR en `outputs/mirfq1_sections/vane_geometry.csv`.
+
+| Cálculo | Opción TOML | Efecto |
+|---|---|---|
+| Mapa RF | `[warp_vanes] geometry_method = "triangles"` | Superficies trianguladas continuas, opción predeterminada |
+| Mapa RF | `[warp_vanes] geometry_method = "native"` | Unión balanceada de `ZCylinder` y `Box` |
+| Tracking | `[tracking] space_charge = false` | Solo el mapa RF y las intercepciones |
+| Tracking | `space_charge = true` y `space_charge_vanes = "none"` | Campo propio sin electrodos internos, comportamiento anterior |
+| Tracking | `space_charge = true` y `space_charge_vanes = "native"` | Campo propio con cuatro electrodos a 0 V en MultiGrid3D |
+
+Para generar un mapa nativo en un directorio independiente:
+
+```bash
+python -m rfq_pipeline --config configs/mirfq1_native.toml warp-vanes
+```
+
+El mapa se calcula con X a +27.6 kV e Y a −27.6 kV y se guarda por voltio
+entre vanes. En cada intervalo de los perfiles, la punta circular se sitúa en
+la apertura media de sus extremos. Los sólidos se agrupan en uniones de hasta
+16 intervalos. Las vistas STL/PNG muestran la envolvente interpolada de
+referencia. El método nativo usa escalones axiales y requiere un número par
+de subdivisiones del arco para que la malla de referencia incluya la punta.
+
+Para reutilizar el mapa de triángulos existente con vanes nativas aterrizadas:
+
+```bash
+python -m rfq_pipeline --config configs/mirfq1_cw_sc.toml track --dry-run
+python -m rfq_pipeline --config configs/mirfq1_cw_sc.toml track
+```
+
+Para usar el mapa **nativo** y el solver con vanes aterrizadas:
+
+```bash
+python -m rfq_pipeline --config configs/mirfq1_cw_sc_native.toml track --dry-run
+python -m rfq_pipeline --config configs/mirfq1_cw_sc_native.toml track
+```
+
+Los dos ejemplos de carga espacial escriben en directorios distintos.
+Para una comprobación corta de la inyección, usa una copia del TOML con
+`injection_periods = 1` y `coast_periods = 0` y cambia `output_dir`.
+Esta prueba cubre la entrada. La corrida completa con 55 500 pasos requiere
+resolver Poisson en cada paso y puede tardar muchas horas.
+
+El manifiesto y los NPZ de las cuatro vanes deben acompañar al mapa.
+`addnewegrd` aplica la RF una sola vez. MultiGrid3D resuelve el potencial
+del haz con frontera homogénea en el metal. El scraper usa el mismo perfil
+escalonado de las vanes nativas para registrar intercepciones. La resolución
+del solver de carga espacial es independiente de la del mapa. El JSON final
+registra `rf_geometry`, `space_charge_vanes`, la tensión de las vanes en el
+solver, el máximo inicial en vacío y el residual y potencial máximo del
+último paso. El residual final no certifica la convergencia de cada paso.
+La opción `none` mantiene el comportamiento original en TOML antiguos.
+
 ## Inyección continua en WARP
 
 El ejemplo CW utiliza el mapa 3D y las vanes de MIRFQ1. El modo de inyección
@@ -29,8 +86,8 @@ nominal de 10 mA determina el peso de cada macropartícula mediante
 Para incluir el campo propio, activa esa opción en una copia del TOML y cambia
 `output_dir` para conservar la referencia. La malla 32 × 32 × 4200 corresponde
 al solver de transporte. Las vanes interceptan partículas y el mapa contiene
-su campo externo. No se modelan cargas imagen de las vanes en el solver de
-carga espacial. La convergencia de ambas mallas queda por estudiar.
+su campo externo. Para incluir las cargas imagen de las vanes, selecciona
+`space_charge_vanes = "native"` con carga espacial activa. La convergencia de ambas mallas queda por estudiar.
 
 El seguimiento CW es serial y mantiene la malla fija en el laboratorio.
 El paso respeta el límite de la malla y un mínimo de 150 pasos por periodo.

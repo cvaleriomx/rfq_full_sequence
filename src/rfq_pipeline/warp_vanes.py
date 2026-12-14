@@ -15,8 +15,6 @@ def load_warp(serial=True):
     warpoptions.quietImport = True
     warpoptions.parser.set_defaults(serial=serial)
     import warp
-    if not hasattr(warp, 'Triangles'):
-        raise RuntimeError('Accelerator Warp with Triangles is required')
     return warp
 
 
@@ -94,10 +92,12 @@ def build_geometry(config):
         items.append({'name':name,'mesh':path.name,'condid':len(items)+1,
                       'voltage_v':float(s['intervane_voltage_v'])/2*(1 if axis=='x' else -1),
                       'vertices':len(v),'triangles':len(f)})
-    manifest={'source':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
+    manifest={'geometry_method':s.get('geometry_method','triangles'),'source':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
               'units':'m','winding':'clockwise viewed from exterior (Warp Triangles)',
               'tip_radius_m':radius,'body_radius_m':body,'metal_z_m':[float(data[0,0]),float(data[-1,0])],
-              'geometry_model':'Swept semicircular tip and rectangular body; flat end caps, no FF metal',
+              'geometry_model':('Stepped ZCylinder and Box unions, midpoint tips, no FF metal'
+                                if s.get('geometry_method') == 'native' else
+                                'Swept semicircular tip and rectangular body; flat end caps, no FF metal'),
               'conductors':items,'physical_validation':'not performed'}
     (output/'vanes_manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     export_geometry_views(output)
@@ -106,6 +106,9 @@ def build_geometry(config):
 
 def load_conductors(wp,manifest_path):
     path=Path(manifest_path);manifest=json.loads(path.read_text()); objects=[]
+    if manifest.get("geometry_method") == "native":
+        from .native_vanes import native_conductors
+        return list(native_conductors(wp, path, grounded=False))
     for item in manifest['conductors']:
         with np.load(path.parent/item['mesh']) as d:
             triangles=np.asfortranarray(d['vertices_m'][d['faces']].transpose(2,1,0))
@@ -119,7 +122,12 @@ def prepare_warp(config,dry_run=False):
     radius=float(s['domain_radius_m']); zmin=float(s.get('z_min_m',data[0,0]-.01));zmax=float(s.get('z_max_m',data[-1,0]+.02))
     if min(nx,ny,nz)<4 or nx%2 or ny%2 or zmin>=data[0,0] or zmax<=data[-1,0] or radius<=float(s['body_radius_m']):
         raise ValueError('Use even nx/ny, >=4 intervals, and a domain enclosing the complete metal')
-    plan={'shape':[nx+1,ny+1,nz+1],'bounds_m':[[-radius,radius],[-radius,radius],[zmin,zmax]],
+    method = s.get("geometry_method", "triangles")
+    if method not in ("native", "triangles"):
+        raise ValueError("geometry_method must be native or triangles")
+    if method == "native" and int(s.get("arc_points",12)) % 2:
+        raise ValueError("Use even arc_points to preserve the native tip position")
+    plan={'geometry_method':method,'shape':[nx+1,ny+1,nz+1],'bounds_m':[[-radius,radius],[-radius,radius],[zmin,zmax]],
           'spacing_m':[2*radius/nx,2*radius/ny,(zmax-zmin)/nz],
           'metal_z_m':[float(data[0,0]),float(data[-1,0])],
           'field_storage_mib':4*8*(nx+1)*(ny+1)*(nz+1)/1024**2,
@@ -152,7 +160,7 @@ def prepare_warp(config,dry_run=False):
     fields=[-d for d in np.gradient(phi/voltage,*axes,edge_order=2)]
     if not np.isfinite(phi).all():raise ValueError('Non-finite Warp potential')
     with h5py.File(config.output_dir/'fieldmap.incomplete.h5','w') as h:
-        h.attrs.update(source='Warp MultiGrid3D conductor DC solution',axis_order='xyz',normalization='per V_intervane',geometry_manifest='vanes_manifest.json')
+        h.attrs.update(geometry_method=method,profile_sha256=manifest['source_sha256'],source='Warp MultiGrid3D conductor DC solution',axis_order='xyz',normalization='per V_intervane',geometry_manifest='vanes_manifest.json')
         for name,axis in zip('xyz',axes):h.create_dataset('axes/'+name+'_m',data=axis)
         for name,field in zip(['phi_per_v','ex_vpm_per_v','ey_vpm_per_v','ez_vpm_per_v'],[phi/voltage,*fields]):
             h.create_dataset('fields/'+name,data=field,compression='gzip',shuffle=True)
@@ -166,20 +174,14 @@ def prepare_warp(config,dry_run=False):
     return report
 
 
-def load_scraper_conductors(wp,manifest_path):
-    """Fast inside tests for the exact polygonal sweeps used in the DC mesh.
-
-    Uses the same arc vertices and linear longitudinal interpolation. No
-    nearest-triangle search is needed at every point of the scraper grid.
-    """
+def load_scraper_conductors(wp,manifest_path,*,native=False):
+    """Fast inside tests for stepped circular or swept polygonal electrodes."""
     path=Path(manifest_path);manifest=json.loads(path.read_text());objects=[]
+    from .native_vanes import profile
     radius=manifest['tip_radius_m'];body=manifest['body_radius_m']
     for item in manifest['conductors']:
         with np.load(path.parent/item['mesh']) as d: vertices=d['vertices_m']
-        axis=0 if item['name'].startswith('x') else 1
-        sign=1 if item['name'].endswith('plus') else -1
-        z,inverse=np.unique(vertices[:,2],return_inverse=True)
-        tips=np.full(len(z),np.inf);np.minimum.at(tips,inverse,vertices[:,axis]*sign)
+        axis,sign,z,tips=profile(vertices,item)
         transverse=np.unique(vertices[:,1-axis])
         theta=np.arcsin(np.clip(transverse/radius,-1,1))
         front=radius*(1-np.cos(theta))
@@ -187,11 +189,16 @@ def load_scraper_conductors(wp,manifest_path):
             def __init__(self,axis,sign,z,tips,transverse,front,item):
                 self.axis,self.sign,self.znodes,self.tips=axis,sign,z,tips
                 self.transverse,self.front=transverse,front
-                wp.Assembly.__init__(self,v=item['voltage_v'],condid=item['condid'],generatord=self.signed_distance)
+                wp.Assembly.__init__(self,v=0.,condid=item['condid'],generatord=self.signed_distance)
             def signed_distance(self,xcent,ycent,zcent,n,x,y,z,distance):
                 along=(x if self.axis==0 else y)*self.sign
                 across=y if self.axis==0 else x
-                face=np.interp(z,self.znodes,self.tips)+np.interp(across,self.transverse,self.front)
+                if native:
+                    # Same stepped circular faces as the ZCylinder + Box union.
+                    i=np.clip(np.searchsorted(self.znodes,z,side="right")-1,0,len(self.tips)-2)
+                    face=(self.tips[i]+self.tips[i+1])/2+radius-np.sqrt(np.maximum(0,radius**2-across**2))
+                else:
+                    face=np.interp(z,self.znodes,self.tips)+np.interp(across,self.transverse,self.front)
                 distance[:]=np.maximum.reduce([face-along,along-body,abs(across)-radius,self.znodes[0]-z,z-self.znodes[-1]])
             def getextent(self):
                 return wp.ConductorExtent([-body,-body,float(self.znodes[0])],[body,body,float(self.znodes[-1])],[0.,0.,0.])

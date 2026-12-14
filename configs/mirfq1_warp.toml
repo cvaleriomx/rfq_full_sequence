@@ -3,6 +3,7 @@ name = "mirfq1_warp"
 output_dir = "outputs/mirfq1_warp"
 
 [warp_vanes]
+geometry_method = "triangles"
 profiles = "outputs/mirfq1_sections/vane_geometry.csv"
 tip_radius_m = 0.002
 body_radius_m = 0.018

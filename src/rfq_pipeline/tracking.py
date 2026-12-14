@@ -19,6 +19,18 @@ def proton_speed(energy_ev: float) -> float:
 
 def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
     with h5py.File(field_path, "r") as h5:
+        rf_geometry = h5.attrs.get("geometry_method", "triangles" if "geometry_manifest" in h5.attrs else "external")
+        sc_geometry = tracking.get("space_charge_vanes", "none")
+        if sc_geometry not in ("none", "native"):
+            raise ValueError("space_charge_vanes must be native or none")
+        if not tracking.get("space_charge", False):
+            sc_geometry = "none"
+        if sc_geometry == "native":
+            if not tracking.get("geometry_manifest"):
+                raise ValueError("Grounded vanes require geometry_manifest")
+            manifest = json.loads(Path(tracking["geometry_manifest"]).read_text())
+            if "profile_sha256" in h5.attrs and h5.attrs["profile_sha256"] != manifest.get("source_sha256"):
+                raise ValueError("RF map and grounded electrodes use different profiles")
         x = h5["axes/x_m"][:]
         y = h5["axes/y_m"][:]
         z = h5["axes/z_m"][:]
@@ -40,6 +52,8 @@ def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
     steps = extra["steps"]
     return {
         "mode": mode,
+        "rf_geometry": rf_geometry,
+        "space_charge_vanes": sc_geometry,
         **extra,
         "field_shape": list(field_shape),
         "field_bounds_m": {"x": [float(x[0]), float(x[-1])], "y": [float(y[0]), float(y[-1])], "z": [float(z[0]), float(z[-1])]},
@@ -101,15 +115,29 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     wp.top.pboundxy = wp.absorb
     wp.top.fstype = 7 if bool(tracking.get("space_charge", False)) else -1
     wp.top.dt = plan["dt_s"]
+    grounded = plan["space_charge_vanes"] == "native"
+    if grounded:
+        from .native_vanes import native_conductors
+        solver = wp.MultiGrid3D(mgtol=float(tracking.get("sc_tolerance_v", 1e-4)),
+                                mgmaxiters=int(tracking.get("sc_max_iters", 200)))
+        wp.registersolver(solver)
+        for group in native_conductors(wp, tracking["geometry_manifest"], grounded=True):
+            solver.installconductor(group)
     wp.package("w3d")
     wp.generate()
     wp.top.vbeamfrm = 0.0  # generate() may reset the window to the beam speed
+    if grounded:
+        plan["vane_bias_v"] = 0.0
+        plan["empty_sc_peak_v"] = float(np.max(np.abs(wp.getphi())))
+        if not plan["empty_sc_peak_v"] < 1e-9:
+            raise RuntimeError("Nonzero space charge field before injection")
     if cw:
         wp.top.pgroup.sw[0] = plan["macro_weight"]
     scraper = None
     if tracking.get("geometry_manifest"):
         from .warp_vanes import load_scraper_conductors
-        conductors = load_scraper_conductors(wp, tracking["geometry_manifest"])
+        conductors = load_scraper_conductors(
+            wp, tracking["geometry_manifest"], native=grounded or plan["rf_geometry"] == "native")
         scraper = wp.ParticleScraper(conductors, lsavecondid=True)
 
     times = np.arange(plan["steps"] + 2, dtype=float) * wp.top.dt
@@ -167,6 +195,9 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     if cw:
         final["pid"] = protons.getssn()
     np.savez_compressed(output_path, **final)
+    if grounded:
+        plan["last_sc_residual_v"] = float(solver.mgerror)
+        plan["last_sc_peak_v"] = float(np.max(np.abs(wp.getphi())))
     summary = dict(plan)
     summary["vane_scraper_installed"] = scraper is not None
     summary.update({"surviving_particles": int(len(final["x_m"])), "output": str(output_path)})
