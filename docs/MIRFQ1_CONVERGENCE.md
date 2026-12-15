@@ -187,15 +187,48 @@ This change persists with identical particle selection. Check both downstream
 monitors on the next grids before drawing conclusions about focusing.
 Beam size alone does not establish emittance growth.
 
-## Pending tests
+## 2026-12-15 · Transverse refinement to 96 × 96, run 014
 
-| Study | Mesh | Requested steps/RF | Reference | Status |
-|---|---|---:|---|---|
-| Transverse refinement | 72 × 72 × 4640 | 300 | 007 | Planned |
-| Transverse refinement | 96 × 96 × 4640 | 300 | 007 | Planned |
+Run 014 used revision `3cc5947` and field `2b65a396be277fca`. The only
+change from run 007 was `external_field.mesh: [96, 96, 4640]`. All three
+runs used 300 steps/RF (20.576 ps), 3000 injected particles, seed 2026,
+five injection periods, 170 coast periods and no space charge.
 
-Keep the seed, source, geometry, five monitors and duration fixed. The existing
-96 × 96 × 2320 on-axis scan belongs to a different study.
+| Metric | 007 · 48 × 48 | 013 · 64 × 64 | 014 · 96 × 96 |
+|---|---:|---:|---:|
+| Transverse spacing (mm) | 0.9167 | 0.6875 | 0.4583 |
+| Transmitted | 2713 (90.43%) | 2702 (90.07%) | 2686 (89.53%) |
+| Capture ±1% | 838 (27.93%) | 852 (28.40%) | 866 (28.87%) |
+| Capture ±2% | 1020 (34.00%) | 1041 (34.70%) | 1059 (35.30%) |
+| Capture ±5% | 1345 (44.83%) | 1307 (43.57%) | 1302 (43.40%) |
+| Below / above window | 1368 / 0 | 1395 / 0 | 1384 / 0 |
+| Remaining / missing without exit | 201 / 86 | 208 / 90 | 211 / 103 |
+| Captured median energy (keV) | 995.57 | 995.85 | 995.97 |
+| Captured σE (keV) | 16.80 | 13.86 | 13.03 |
+| Captured B₁ | 0.894 | 0.920 | 0.928 |
+| Captured exit RMS x / y (mm) | 0.457 / 0.408 | 0.627 / 0.517 | 0.676 / 0.559 |
+| On-axis ±5% at 30 keV, 360 phases | 43.33% | 42.22% | 41.94% |
+| Field preparation (s) | 45.43 | 55.29 | 95.02 |
+| Tracking (s) | 643.77 | 650.96 | 680.38 |
+
+Between 013 and 014, 1290 PIDs qualified on both grids, 17 only on 013
+and 12 only on 014. The net decrease in ±5% capture was five particles
+(0.17 percentage points). The ±1% window gained 14 particles.
+
+![RMS beam sizes of particles captured in all three runs](figures/mirfq1_transverse_007_013_014.png)
+
+The figure restricts all three runs to the same 1280 PIDs captured within
+±5% on every grid. The earlier two-grid figure used 1296 PIDs. For the
+three-grid cohort, refining from 64 to 96 reduced RMS x at 2.0 m from
+0.173 to 0.134 mm, but increased it at 2.401 m from 0.633 to 0.680 mm.
+Exit RMS y grew from 0.516 to 0.560 mm. The five monitors cannot locate
+the waist precisely.
+
+**Decision.** Use 64 × 64 × 4640 for preliminary capture comparisons on
+this geometry when the observed 0.17 percentage point difference is
+acceptable. Treat transverse sizes as mesh sensitive. A 128 × 128 × 4640
+check at 300 steps/RF would test the trend beyond 96. The previously
+planned 72 × 72 case remains optional and has not been run.
 
 ## Template for the next entry
 
