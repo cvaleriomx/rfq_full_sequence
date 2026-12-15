@@ -14,6 +14,7 @@ different beam descriptions, explained in the [design guide](rfq_transop_design/
 |---|---|---|
 | Check the Python installation in a few seconds | Python dependencies | `python -m rfq_pipeline --config configs/isac2_quick.toml all` |
 | Generate and verify a MIRFQ1 design | Python and compiled TRANSOPTR | `python run_rfq.py mirfq1.yaml --design` |
+| [Study stability, separatrices and on-axis acceptance](docs/STABILITY.md) | TRANSOPTR and optional cached WARP fields | `python run_rfq.py mirfq1.yaml --stability` |
 | Run the full MIRFQ1 study | Python, TRANSOPTR and accelerator WARP | `python run_rfq.py mirfq1.yaml` |
 | Reprocess an existing numbered run | Python and local tracking results | `python run_rfq.py mirfq1.yaml --analysis --run 1` |
 

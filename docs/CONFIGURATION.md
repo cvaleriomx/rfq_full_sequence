@@ -50,6 +50,9 @@ python run_rfq.py my_study.yaml --design
 | `diagnostics.planes_m` | [0.001, 0.3, 1.0, 2.0, 2.401] | Distinct increasing crossing positions strictly inside the field domain. |
 | `diagnostics.capture_tolerance` | 0.05 | Fractional half-width around the target energy, equivalent to ±5%. |
 
+The optional [stability settings](STABILITY.md) only apply to
+`--stability`. They leave the design, field and CW tracking inputs unchanged.
+
 See [CW acceptance and matching](CW_MATCHING.md) for these options and
 the [TRANSOPTR guide](../rfq_transop_design/README.md) for
 `transoptr`, `iteration`, `phase_control`, `sections`, `exit`, `beam_diagnostics`

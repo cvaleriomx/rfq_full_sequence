@@ -90,6 +90,16 @@ space_charge:
   vanes: native  # set none to omit grounded electrodes
   mesh: [32, 32, 4200]
 
+# Only used by --stability. The fixed-geometry study uses the TRANSOPTR beam.
+stability:
+  # current_ma: 1.0  # defaults to beam.current_ma
+  # emittance_n_mm_mrad: 0.048  # defaults to the common mode-5 template RMS value
+  phase_samples: 360
+  energy_samples: 21
+  energy_half_range_ev: 1500
+  phase_refinement_deg: 1.0
+  compare_cached_meshes: true
+
 matching:
   enabled: false
   method: minimax

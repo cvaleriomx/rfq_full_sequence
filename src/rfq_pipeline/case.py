@@ -22,6 +22,7 @@ def parameters(case, root):
     design = deepcopy(case)
     for key in ("project", "geometry", "external_field", "tracking", "space_charge", "diagnostics"):
         design.pop(key)
+    design.pop("stability", None)
     matching = design.pop("matching", {})
     rf = design["rf"]
     rf["frequency_hz"] = rf.pop("frequency_mhz") * 1e6

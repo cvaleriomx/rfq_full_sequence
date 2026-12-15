@@ -42,12 +42,12 @@ def generate_input(lines, config, current_ma, emit_norm_mm_mrad):
     report.update({'average_current_ma':current_ma,'bunch_charge_coulomb':charge,
         'normalized_rms_emittance_mm_mrad_each_plane':emit_norm_mm_mrad,
         'rms_geometric_emittance_cm_rad':rms_geom,'native_geometric_emittance_cm_rad':native,
-        'assumption':'one 90-degree native ellipsoid per RF period, all current in the bunch; not DC capture',
+        'assumption':'one mode-5 ellipsoid per RF period, all current in the bunch; not DC capture',
         'mode5_size_over_rms':math.sqrt(5)})
     return result,effective,report
 
 
-def compare(config_path, output, current_ma=1., emittance=.25, prepare_only=False):
+def compare(config_path, output, current_ma=1., emittance=.25, prepare_only=False, *, width_deg=90.):
     cfg=load_config(Path(config_path));source=Path(cfg['output_dir']).resolve();out=Path(output).resolve()
     if out==source:raise ValueError('Use an output separate from the source design')
     out.mkdir(parents=True,exist_ok=True)
@@ -55,8 +55,9 @@ def compare(config_path, output, current_ma=1., emittance=.25, prepare_only=Fals
     override=Path(__file__).parent/'transoptr/RFQSC.f'
     cfg['transoptr']['rfq_source_override']=str(override.resolve())
     cfg['beam']['initialization']='template_twiss'
-    cfg['beam']['longitudinal_full_width_deg']=90.
+    cfg['beam']['longitudinal_full_width_deg']=width_deg
     cfg.setdefault('beam_diagnostics',{})['envelope_convention']='sqrt5_rms'
+    cfg['beam_diagnostics']['envelope_multiplier']=1.  # Always report the native mode-5 boundary.
     history=pd.read_csv(source/'history.csv')
     cells=[CellDesign(**{k:None if pd.isna(v) else v for k,v in r.items()}) for r in history.to_dict('records')]
     records=[];profiles={};resolution_rows=[]
@@ -109,7 +110,7 @@ def compare(config_path, output, current_ma=1., emittance=.25, prepare_only=Fals
     summary={'geometry_source':str(source),'geometry_reoptimized':False,
         'override_source':str(override.resolve()),'override_sha256':hashlib.sha256(override.read_bytes()).hexdigest(),
         'fix':'RFQSC uses CURRENT from COMMON/MOM/ instead of uninitialized BNCHARGE',
-        'scope':'90-degree bunched mode-5 approximation; not continuous-beam capture or transmission prediction',
+        'scope':f'{width_deg:g}-degree bunched mode-5 approximation; not continuous-beam capture or transmission prediction',
         'prepared_only':prepare_only,'cases':records}
     if not prepare_only:
         a,b=profiles['zero_current'],profiles['with_current']

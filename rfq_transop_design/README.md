@@ -122,6 +122,14 @@ The following conventions matter when reading the plots.
 
 ## Fixed-geometry studies
 
+For a paired mode-5 comparison with local two-cell eigenphases, tune
+depression, Hofmann coordinates, separatrices and a phase-energy scan,
+run `python run_rfq.py mirfq1.yaml --stability`. The [stability guide](../docs/STABILITY.md)
+explains the assumptions and the resolution checks. Use `periods.csv`
+for this study. The legacy `Sig0T` and `Sig0L` table fields are empirical
+reporting quantities and are excluded from the calculation.
+
+
 Use the completed design directory from the previous example. Choose separate
 output directories if retaining multiple comparisons.
 
