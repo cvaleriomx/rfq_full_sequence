@@ -144,6 +144,49 @@ windows from `crossings.csv` and pair PIDs via `entrance_groups.csv`.
 The plots are `figures/validation.png` and `figures/acceptance.png` in each run.
 Generated data stay in the local, Git-ignored `outputs/` directory.
 
+## 2026-12-15 · Transverse refinement, runs 007 and 013
+
+**The exit beam size is more sensitive to transverse resolution than the
+total capture fraction.** Keep the 48 × 48 mesh as a baseline while testing
+finer meshes. Neither result establishes transverse convergence.
+
+Run 013 used revision `58e586c` and field `640a6951d3b9d340`. Only Nx and Ny
+changed in the saved YAML relative to run 007. Both runs used Nz = 4640,
+300 steps/RF (20.576 ps), 3000 particles, seed 2026, five injection periods,
+170 coast periods, five monitors and no space charge. To reproduce 013, use
+the settings above with `mesh: [64, 64, 4640]` and `steps_per_period: 300`.
+
+| Metric | 007 · 48 × 48 | 013 · 64 × 64 |
+|---|---:|---:|
+| Transverse spacing (mm) | 0.9167 | 0.6875 |
+| Transmitted | 2713 (90.43%) | 2702 (90.07%) |
+| Capture ±1% | 838 (27.93%) | 852 (28.40%) |
+| Capture ±2% | 1020 (34.00%) | 1041 (34.70%) |
+| Capture ±5% | 1345 (44.83%) | 1307 (43.57%) |
+| Below / above window | 1368 / 0 | 1395 / 0 |
+| Remaining / missing without exit | 201 / 86 | 208 / 90 |
+| Captured median energy (keV) | 995.57 | 995.85 |
+| Captured σE (keV) | 16.80 | 13.86 |
+| Captured B₁ | 0.894 | 0.920 |
+| Captured exit RMS x / y (mm) | 0.457 / 0.408 | 0.627 / 0.517 |
+| On-axis ±5% at 30 keV, 360 phases | 43.33% | 42.22% |
+| Field preparation (s, separate stage) | 45.43 | 55.29 |
+| Tracking (s) | 643.77 | 650.96 |
+
+The ±5% window lost 38 particles overall, while the ±1% window gained 14.
+Of the captured PIDs, 1296 qualified on both grids, 49 only on 007 and
+11 only on 013. For the common particles, σE fell from 16.68 to 13.75 keV.
+
+![RMS beam sizes for common captured particles](figures/mirfq1_transverse_007_013.png)
+
+The figure uses the first forward crossing at each existing monitor for the
+same 1296 PIDs. Lines connect observations. At 2.0 m the finer grid gave
+a smaller RMS x (0.174 vs 0.270 mm). At 2.401 m the ordering reversed
+(0.629 vs 0.459 mm). Exit RMS y also increased from 0.407 to 0.518 mm.
+This change persists with identical particle selection. Check both downstream
+monitors on the next grids before drawing conclusions about focusing.
+Beam size alone does not establish emittance growth.
+
 ## Pending tests
 
 | Study | Mesh | Requested steps/RF | Reference | Status |
