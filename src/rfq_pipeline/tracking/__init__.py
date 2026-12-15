@@ -36,14 +36,28 @@ def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
         z = h5["axes/z_m"][:]
         field_shape = h5["fields/ex_vpm_per_v"].shape
         component_bytes = sum(h5[f"fields/{name}_vpm_per_v"].dtype.itemsize for name in ("ex","ey","ez"))
-    speed = proton_speed(float(tracking["kinetic_energy_ev"]))
-    dt = float(tracking.get("step_fraction_of_field_dz", 1.0)) * float(z[1] - z[0]) / speed
+    energy = float(tracking["kinetic_energy_ev"])
+    spread = float(tracking.get("energy_sigma_ev", 0))
+    if not 0 <= 4*spread < energy:
+        raise ValueError("Require 0 <= 4 * energy_sigma_ev < kinetic_energy_ev")
+    if spread and tracking.get("mode") != "continuous":
+        raise ValueError("Energy spread requires continuous injection")
+    speed = proton_speed(energy)
+    fastest = proton_speed(energy + 4*spread)
+    dt = float(tracking.get("step_fraction_of_field_dz", 1.0)) * float(z[1] - z[0]) / fastest
+    if tracking.get("matching", {}).get("enabled") and "matched_twiss" not in tracking:
+        raise ValueError("Run the unified workflow to prepare matched Twiss parameters")
+    if "matched_twiss" in tracking:
+        for axis, grid in zip("xy", (x, y)):
+            fit = tracking["matched_twiss"][axis]
+            if 2*np.sqrt(fit["emittance_m_rad"]*fit["beta_m"]) >= min(-grid[0],grid[-1]):
+                raise ValueError("Matched injection disk exceeds the field domain")
     mode = tracking.get("mode", "single")
     if mode not in ("single", "continuous"):
         raise ValueError("Unknown tracking mode")
     if mode == "continuous":
         from .continuous import cw_plan
-        extra = cw_plan(tracking, z, speed, dt)
+        extra = cw_plan(tracking, z, fastest, dt)
         dt = extra["dt_s"]
     else:
         extra = {"particles": int(tracking["particles"])}
@@ -58,6 +72,7 @@ def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
         "field_shape": list(field_shape),
         "field_bounds_m": {"x": [float(x[0]), float(x[-1])], "y": [float(y[0]), float(y[-1])], "z": [float(z[0]), float(z[-1])]},
         "kinetic_energy_ev": float(tracking["kinetic_energy_ev"]),
+        "energy_sigma_ev": spread,
         "speed_m_per_s": speed,
         "dt_s": dt,
         "space_charge": bool(tracking.get("space_charge", False)),

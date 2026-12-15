@@ -10,6 +10,7 @@ beam_diagnostics:
 beam:
   current_ma: 10.0  # CW tracking only. TRANSOPTR retains its reference beam.
   radius_mm: 1.0
+  energy_sigma_ev: 0.0  # CW only, Gaussian truncated at four sigma
   transverse_velocity_sigma_mps: 1000.0
   initialization: template_twiss
   longitudinal_full_width_deg: 90.0  # Full native ellipsoid width, not RMS/FWHM.
@@ -24,6 +25,7 @@ rf:
   phi_end_deg: -30.0
 transoptr:
   runner: optr
+  f65_gradient: false  # true selects the local RFQSC element
   command: scripts/runoptr.sh
   template_data: configs/mirfq1_transoptr.dat
 iteration:
@@ -88,6 +90,14 @@ space_charge:
   vanes: native  # set none to omit grounded electrodes
   mesh: [32, 32, 4200]
 
+matching:
+  enabled: false
+  method: minimax
+  # Optional normalized RMS emittances [x, y] in mm mrad.
+  # emittance_n_mm_mrad: [0.25, 0.25]
+
 diagnostics:
+  phase_bins: 12
+  energy_bins: 12
   planes_m: [0.001, 0.3, 1.0, 2.0, 2.401]
   capture_tolerance: 0.05

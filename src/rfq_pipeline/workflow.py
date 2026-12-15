@@ -47,7 +47,7 @@ def metadata(root):
         except (OSError, subprocess.CalledProcessError):
             return None
     packages = {}
-    for name in ("numpy", "pandas", "h5py", "matplotlib", "PyYAML", "warp"):
+    for name in ("numpy", "scipy", "pandas", "h5py", "matplotlib", "PyYAML", "warp"):
         try:
             packages[name] = version(name)
         except PackageNotFoundError:
@@ -114,7 +114,10 @@ def workflow(root, path, stage=None, number=None):
     else:
         d, g, f, t = parameters(case, root)
         template = Path(d["transoptr"]["template_data"])
-        design = base / "design" / key(d, sha256(template.read_bytes()).hexdigest())
+        hashes = [sha256(template.read_bytes()).hexdigest()]
+        if d["transoptr"].get("rfq_source_override"):
+            hashes.append(sha256(Path(d["transoptr"]["rfq_source_override"]).read_bytes()).hexdigest())
+        design = base / "design" / key(d, *hashes)
         profiles = design / "vane_geometry.csv"
         geometry = base / "geometry" / key(design.name, g)
         field = base / "fields" / g["geometry_method"] / key(geometry.name, f)
@@ -136,7 +139,14 @@ def workflow(root, path, stage=None, number=None):
                 raise ValueError(f"Run --{name} first for this configuration")
             if name == stage:
                 return folder
+        if "matching" in t:
+            from .tracking import proton_speed, PROTON_REST_ENERGY_EV
+            from .tracking.matching import match
+            t["matched_twiss"] = match(design, t, proton_speed(t["kinetic_energy_ev"]),
+                                       PROTON_REST_ENERGY_EV)
         run = new_run(runs)
+        if "matched_twiss" in t:
+            save(run/"matching.json", t["matched_twiss"])
         t.update(field_path=str(field / "fieldmap.h5"), geometry_manifest=str(manifest))
         launch(root, "tracking", run, t, case)
         if stage == "tracking":

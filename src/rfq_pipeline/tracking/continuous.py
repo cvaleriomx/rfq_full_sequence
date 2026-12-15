@@ -38,12 +38,34 @@ def inject(beam, cfg, plan, rng):
     radial = radius * np.sqrt(rng.random(n))
     angle = rng.uniform(0, 2*np.pi, n)
     vx, vy = rng.normal(0, cfg["transverse_velocity_sigma_mps"], (2, n))
-    vz2 = plan["speed_m_per_s"]**2 - vx**2 - vy**2
+    speed = plan["speed_m_per_s"]
+    spread = cfg.get("energy_sigma_ev", 0)
+    if spread:
+        from . import PROTON_REST_ENERGY_EV, LIGHT_SPEED_MPS
+        offsets = rng.standard_normal(n)
+        outside = abs(offsets) > 4
+        while outside.any():
+            offsets[outside] = rng.standard_normal(outside.sum())
+            outside = abs(offsets) > 4
+        gamma = 1 + (cfg["kinetic_energy_ev"] + spread*offsets)/PROTON_REST_ENERGY_EV
+        speed = LIGHT_SPEED_MPS*np.sqrt(1 - gamma**-2)
+    if "matched_twiss" in cfg:
+        from .matching import ellipse_samples
+        fit = cfg["matched_twiss"]
+        x, xp = ellipse_samples(2*radial*np.cos(angle)/radius,
+                                vx/cfg["transverse_velocity_sigma_mps"], fit["x"])
+        y, yp = ellipse_samples(2*radial*np.sin(angle)/radius,
+                                vy/cfg["transverse_velocity_sigma_mps"], fit["y"])
+        vz = speed/np.sqrt(1+xp*xp+yp*yp)
+        vx, vy = xp*vz, yp*vz
+    else:
+        x, y = radial*np.cos(angle), radial*np.sin(angle)
+    vz2 = speed**2 - vx**2 - vy**2
     if np.any(vz2 <= 0):
         raise ValueError("Transverse speed exceeds injection speed")
     vz = np.sqrt(vz2)
     z = plan["injection_z_m"] + rng.random(n) * vz * plan["dt_s"]
-    beam.addparticles(x=radial*np.cos(angle), y=radial*np.sin(angle), z=z,
+    beam.addparticles(x=x, y=y, z=z,
                       vx=vx, vy=vy, vz=vz, lallindomain=True)
 
 

@@ -59,5 +59,7 @@ def analyze(folder):
     summary = dict(particles=cfg["particles"], remaining=cfg["surviving_particles"],
                    target_mev=target, capture_tolerance=tolerance,
                    planes=json.loads(result.to_json(orient="records")))
+    from .acceptance import analyze_populations
+    summary["acceptance"] = analyze_populations(folder, data, cfg, case)
     (folder / "summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     print(result.to_string(index=False))

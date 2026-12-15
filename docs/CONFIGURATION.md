@@ -17,6 +17,12 @@ python run_rfq.py my_study.yaml --design
 |---|---|---|
 | `project.name` | MIRFQ1 | Output group. Start with a letter or digit and use letters, digits, dots, underscores or hyphens. |
 | `beam.energy_initial_mev` | 0.030 | Proton kinetic energy used by both design and tracking. |
+| `beam.energy_sigma_ev` | 0 | CW Gaussian energy spread in eV, truncated at four sigma. |
+| `matching.enabled` | false | Fit entrance Twiss parameters for continuous injection at z = 0. |
+| `matching.method` | minimax | Minimize worst transverse Bmag across stable periods. |
+| `matching.emittance_n_mm_mrad` | inferred | Optional normalized RMS emittances in x, y order. |
+| `transoptr.f65_gradient` | false | Use the local RFQSC element including the A10 gradient. |
+| `diagnostics.phase_bins`, `diagnostics.energy_bins` | 12 each | First-plane acceptance histogram sizes. |
 | `beam.energy_target_mev` | 1.000 | Design target and center of the analysis energy window. |
 | `beam.energy_tolerance_mev` | 0.010 | Absolute design tolerance in MeV. |
 | `beam.current_ma` | 10 | CW source current. The TRANSOPTR reference beam follows its own input deck. |
@@ -44,7 +50,8 @@ python run_rfq.py my_study.yaml --design
 | `diagnostics.planes_m` | [0.001, 0.3, 1.0, 2.0, 2.401] | Distinct increasing crossing positions strictly inside the field domain. |
 | `diagnostics.capture_tolerance` | 0.05 | Fractional half-width around the target energy, equivalent to ±5%. |
 
-See the [TRANSOPTR guide](../rfq_transop_design/README.md) for
+See [CW acceptance and matching](CW_MATCHING.md) for these options and
+the [TRANSOPTR guide](../rfq_transop_design/README.md) for
 `transoptr`, `iteration`, `phase_control`, `sections`, `exit`, `beam_diagnostics`
 and the synchronous phase program. Use YAML booleans and numeric values.
 The unified and standalone interfaces use different key names and units.
@@ -71,10 +78,11 @@ The unified and standalone interfaces use different key names and units.
 | Beam energy, frequency, voltage, design phase, design sections or template contents | Design |
 | Tip size, body size, arc sampling or geometry method | Geometry |
 | External mesh, box dimensions or DC solver settings | Field |
-| Source current, radius, particle count, tracking step, self-field settings or planes | Tracking |
+| Source current, radius, spread, matching, particle count, tracking step, self-field settings or planes | Tracking |
 
 The first three stages identify inputs with a 16-character digest. The design
 key includes the converted design parameters, resolved paths and template hash.
+An RFQ source override also contributes its content hash.
 The geometry key includes the design identifier. The field key includes the
 geometry identifier. Reuse requires a completed stage and its primary product.
 The launcher does not hash the solver binaries, code changes or every generated

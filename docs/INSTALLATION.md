@@ -28,7 +28,7 @@ python -m pip install -e .
 ```
 
 The [package definition](../pyproject.toml) lists NumPy, pandas, PyYAML,
-h5py and Matplotlib. Both routes support the table-based example and analysis.
+h5py, SciPy and Matplotlib. Both routes support the table-based example and analysis.
 On a headless machine, use `export MPLBACKEND=Agg`.
 
 ```bash

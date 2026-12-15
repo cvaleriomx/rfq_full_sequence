@@ -202,7 +202,7 @@ c reset space charge parameter for new momentum definition
 c
 c     Generates DSX from SX. DSX is effectively d/dz of SX.
 c      EXTERNAL BESSI0 ! removed, used to call num.rec.
-      REAL HA,EM,A01,A10,CAY
+      REAL HA,EM,A01,A10,CAY,DA10DS
       REAL T1QUOT,T1BRACKET,T2QUOT,T2BRACKET,BQUOT,BBRACKET,
      $CQUOT,CBRACKET,cspace,sspace
       COMMON/PRINT/IPRINT,IQ1,JQ1,IQ2,JQ2,IQ3,JQ3,IQ4,JQ4
@@ -326,7 +326,12 @@ C Compute 2-term potential expansion matrix elements.
          F(4,3)=T1QUOT*T2BRACKET*sss/Pold
          F(5,5)=BQUOT*BBRACKET
          F(5,6)=pratio/gsq
-         F(6,5)=CQUOT*CBRACKET/Pold
+c Canonical gradient term from the ISAC RFQ benchmark (TRI-BN-26-32).
+c Here momenta are normalized by Pold. The spline coordinate is cm.
+         DA10DS=ppvalu(ZTBLE,EMTBL,IEZ,4,Z-zse,1)
+         F(6,5)=(CQUOT*CBRACKET
+     $      -CHARGE*VANEVOLT*omoc*DA10DS*cspace*ccc
+     $       /(2.*BETA**2))/Pold
          F(6,6)=-1.*F(5,5)
 
 !****K MAPPING GENERATIOR*******************************************

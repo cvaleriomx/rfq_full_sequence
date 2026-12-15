@@ -22,6 +22,7 @@ def parameters(case, root):
     design = deepcopy(case)
     for key in ("project", "geometry", "external_field", "tracking", "space_charge", "diagnostics"):
         design.pop(key)
+    matching = design.pop("matching", {})
     rf = design["rf"]
     rf["frequency_hz"] = rf.pop("frequency_mhz") * 1e6
     beam = design["beam"]
@@ -29,6 +30,10 @@ def parameters(case, root):
     radius = beam.pop("radius_mm") * 1e-3
     sigma = beam.pop("transverse_velocity_sigma_mps")
     runner = design["transoptr"]
+    if runner.pop("f65_gradient", False):
+        if runner.get("rfq_source_override"):
+            raise ValueError("Use f65_gradient or a custom RFQ source, not both")
+        runner["rfq_source_override"] = str(root / "rfq_transop_design/transoptr/RFQSC.f")
     if "/" in runner["command"]:
         runner["command"] = str((root / runner["command"]).resolve())
     runner["template_data"] = str((root / runner["template_data"]).resolve())
@@ -43,6 +48,11 @@ def parameters(case, root):
     sc = case["space_charge"]
     nx, ny, nz = sc["mesh"]
     tracking = dict(case["tracking"])
+    spread = float(beam.pop("energy_sigma_ev", 0))
+    if spread != 0:
+        tracking["energy_sigma_ev"] = spread
+    if matching.get("enabled", False):
+        tracking["matching"] = matching
     tracking.update(kinetic_energy_ev=beam["energy_initial_mev"]*1e6,
                     beam_current_a=current, beam_radius_m=radius,
                     transverse_velocity_sigma_mps=sigma, rf_frequency_hz=rf["frequency_hz"],

@@ -88,6 +88,9 @@ increasing z values and cover the full comparison domain.
 | `crossings.png` | Raw current and forward phase histograms when events exist |
 | `validation.csv`, `summary.json` | Per-plane measures after analysis |
 | `figures/validation.png` | Smoothed current, phases, bunching and last-plane phase–energy scatter |
+| `matching.json` | Fitted entrance Twiss parameters and mismatch when matching is enabled |
+| `populations.csv`, `entrance_groups.csv` | Exit-conditioned statistics and first-plane particle labels |
+| `acceptance_*.csv`, `figures/acceptance.png` | [Phase and energy acceptance](CW_MATCHING.md) |
 
 ### Crossing columns
 
@@ -107,5 +110,5 @@ assumes equal weights and a proton rest mass.
 
 To transfer a study, keep the numbered run, its design, geometry and field
 folders, and the original template. Resolved paths may refer to the original
-computer. Analysis of an existing run uses the saved case, particle JSON and
+computer. Analysis of an existing run uses the saved case, particle JSON, final NPZ and
 crossing CSV without reopening the field.

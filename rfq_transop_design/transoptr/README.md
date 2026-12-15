@@ -15,3 +15,19 @@ The designer includes this source in the generated `sy.f` only when
 `transoptr.rfq_source_override` is set. The fixed-geometry current comparison
 enables it for both runs and records its hash in `comparison.json`.
 The external TRANSOPTR installation remains unchanged.
+
+## Longitudinal gradient
+
+The local element also includes the derivative of the two-term potential
+coefficient A10 in F(6,5), following the ISAC RFQ comparison. In the source
+variables the additive term is
+
+```text
+-CHARGE * VANEVOLT * omoc * (dA10/ds) * cspace * ccc / (2 * BETA**2 * Pold)
+```
+
+The derivative uses the same cubic spline as A10, with s in cm. Pold
+accounts for the momentum normalization. Every explicit use of RFQSC,
+including the fixed-geometry current comparison, includes this term.
+The unified launcher selects this file with `transoptr.f65_gradient: true`.
+See the [independent M55 check](../../docs/CW_MATCHING.md#longitudinal-check).

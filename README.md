@@ -37,6 +37,10 @@ and **space charge off**. The current sets the macroparticle weight. Enable
 `space_charge.enabled` to include the beam's electric field.
 
 The default run injects 120,000 macroparticles and advances 55,500 steps.
+See [CW acceptance and automatic matching](docs/CW_MATCHING.md) to classify
+existing crossings by exit energy, fit entrance Twiss parameters, or check
+the optional TRANSOPTR longitudinal gradient. The example keeps its five monitors.
+
 For a short entry test, copy the YAML, set `tracking.injection_periods` to
 `1` and `tracking.coast_periods` to `0`, and pass the copy to the launcher.
 Expect empty downstream monitors in this test. A full space-charge run solves

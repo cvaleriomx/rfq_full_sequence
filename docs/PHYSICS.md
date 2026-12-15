@@ -82,9 +82,15 @@ the transport solver without internal grounded vanes.
 
 For proton kinetic energy $K$, the source uses
 $\gamma=1+K/(m_pc^2)$ and $v_0=c\sqrt{1-\gamma^{-2}}$.
-Particles start in a uniform disk. Independent Gaussian transverse velocities
+By default particles start in a uniform disk. Independent Gaussian transverse velocities
 set $v_z=\sqrt{v_0^2-v_x^2-v_y^2}$. The injection slice spans
 $[z_{\rm inj},z_{\rm inj}+v_z\Delta t)$, sampled uniformly on each step.
+
+With [automatic matching](CW_MATCHING.md), the disk is scaled separately
+in each plane and the sampled slopes determine the longitudinal velocity
+through $v_z=v_0/\sqrt{1+x'^2+y'^2}$. With energy spread, the source
+computes each particle's speed from its sampled energy and uses the fastest
+allowed injection speed in the step count below.
 
 For a requested minimum $N_{\rm RF}$ and field spacing $\Delta z$, the
 actual number of steps per period is
