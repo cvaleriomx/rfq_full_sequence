@@ -270,6 +270,54 @@ in emittance. The on-axis change of 0.55 percentage points leaves most of the
 gap to the ideal two-term model unexplained. Neither model has been validated
 against an independent reference field.
 
+## 2026-12-15 · On-axis longitudinal field and vane tip radius
+
+The reference maps come from runs 014 and 015. Two new external fields were
+computed at commit `a907e51` with the same MIRFQ1 design `d18c2dcc94a319db`,
+55.2 kV between vanes and 96 × 96 × 4640 mesh cells. Increasing the tip radius
+from 2.0 to 2.5 mm also increased the vane width from 4 to 5 mm.
+This comparison measures their combined effect. It excludes space charge and
+does not predict 3D transmission.
+
+The plots use the peak RF field on the axis at each longitudinal grid point
+inside the design. RMS denotes the spatial root mean square over those points.
+The ideal curve follows the TRANSOPTR energy equation,
+$E_z = V A_{10} k \sin(\int_0^z k(s)\,ds)/2$, reconstructed from
+`verification/points_64/fort.75`. The CSV also includes the numerical
+derivative of the ideal potential used in Warp preparation. That definition
+includes variations of the amplitude and gives 0.8095 MV/m RMS versus
+0.8106 MV/m for the energy equation.
+
+| Model | 2.0 mm field ID | 2.5 mm field ID | RMS at 2.0 mm (MV/m) | RMS at 2.5 mm (MV/m) | Change |
+|---|---|---|---:|---:|---:|
+| Triangles | `2b65a396be277fca` | `a5664512ae5f5030` | 0.6964 | 0.7247 | +4.07% |
+| Native | `fe98d6ba0536ffce` | `041912242c67a563` | 0.6965 | 0.7268 | +4.35% |
+
+Both methods show their largest cell RMS increase at z = 102.68 cm in MBA,
+with +41.35 kV/m for triangles and +43.86 kV/m for native. At 2.5 mm the
+overall RMS remains 10.6% and 10.3% below the ideal value, respectively.
+
+![On-axis fields at 2 mm](figures/ez_20.png)
+![On-axis fields at 2.5 mm](figures/ez_25.png)
+![Change in cell RMS with coupled radius and width](figures/ez_change.png)
+
+To regenerate the comparison, run the following from the repository root.
+For the 2.0 mm cases use copies of the same YAML files with
+`tip_radius_mm: 2.0`. Substitute the local output IDs if they differ.
+
+```bash
+source scripts/activate_rfq.sh
+python run_rfq.py configs/mirfq1_triangles_r25.yaml --field
+python run_rfq.py configs/mirfq1_native_r25.yaml --field
+base=outputs/MIRFQ1
+python scripts/compare_mirfq1_ez.py "$base/design/d18c2dcc94a319db" \
+  "$base/fields/triangles/2b65a396be277fca" "$base/fields/triangles/a5664512ae5f5030" \
+  "$base/fields/native/fe98d6ba0536ffce" "$base/fields/native/041912242c67a563"
+```
+
+The PDF, plots, axial samples, cell RMS and section statistics are written to
+`outputs/MIRFQ1/ez_comparison/`.
+
 ## Template for the next entry
 
 - Date, branch, commit, project and run ID
