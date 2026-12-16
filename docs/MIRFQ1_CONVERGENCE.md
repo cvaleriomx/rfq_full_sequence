@@ -230,6 +230,46 @@ acceptable. Treat transverse sizes as mesh sensitive. A 128 × 128 × 4640
 check at 300 steps/RF would test the trend beyond 96. The previously
 planned 72 × 72 case remains optional and has not been run.
 
+## 2026-12-15 · Triangulated versus native vanes, runs 014 and 015
+
+Run 015 used revision `c93b9ca`, geometry `f980896a67e3652f` and field
+`fe98d6ba0536ffce`. Only `geometry.method` changed from run 014. Both used
+96 × 96 × 4640 intervals, 300 steps/RF (20.576 ps), 3000 particles,
+seed 2026, 5 + 170 RF periods and no space charge. Both field solves converged.
+The native field uses balanced unions of cylinders and boxes. The particle
+scraper switched from interpolated polygon faces to stepped circular faces.
+This comparison measures the combined effect of both changes.
+
+| Metric | 014 · triangles | 015 · native |
+|---|---:|---:|
+| Transmitted | 2686 (89.53%) | 2689 (89.63%) |
+| Capture ±1% | 866 (28.87%) | 853 (28.43%) |
+| Capture ±2% | 1059 (35.30%) | 1084 (36.13%) |
+| Capture ±5% | 1302 (43.40%) | 1287 (42.90%) |
+| Below / above window | 1384 / 0 | 1402 / 0 |
+| Remaining / missing without exit | 211 / 103 | 215 / 96 |
+| Captured median energy (keV) | 995.97 | 996.55 |
+| Captured σE (keV) | 13.03 | 12.52 |
+| Captured B₁ | 0.928 | 0.931 |
+| Captured exit RMS x / y (mm) | 0.676 / 0.559 | 0.545 / 0.446 |
+| On-axis ±5% at 30 keV, 360 phases | 41.94% | 41.39% |
+| Field preparation (s) | 95.02 | 208.53 |
+| Tracking (s) | 680.38 | 651.07 |
+
+![Common captured particles for two vane models](figures/mirfq1_geometry_014_015.png)
+
+Of the injected PIDs, 1257 qualified within ±5% in both runs, 45 only in 014
+and 30 only in 015. For the common group the native RMS sizes were larger
+at 2.0 m (0.235 / 0.306 versus 0.139 / 0.249 mm) and smaller at 2.401 m
+(0.550 / 0.447 versus 0.685 / 0.553 mm). At the exit, projected geometric
+RMS emittances were 0.966 / 0.862 for triangles and 0.972 / 0.816 mm mrad
+for native, calculated as the square root of the population covariance
+determinant of position and transverse slope (v transverse divided by vz).
+The smaller native spot therefore does not imply a comparable reduction
+in emittance. The on-axis change of 0.55 percentage points leaves most of the
+gap to the ideal two-term model unexplained. Neither model has been validated
+against an independent reference field.
+
 ## Template for the next entry
 
 - Date, branch, commit, project and run ID
