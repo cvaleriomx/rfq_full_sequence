@@ -26,6 +26,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(design["rf"]["frequency_hz"], tracking["rf_frequency_hz"])
         self.assertEqual(field["nz"], 1160)
 
+    def test_optional_boundaries(self):
+        d, g, f, t = parameters(self.case, self.root)
+        self.assertEqual(g["body_radius_m"], f["domain_radius_m"])
+        self.assertEqual(f["boundaries"]["transverse"], "neumann")
+        self.assertNotIn("boundaries", t)
+        self.case["space_charge"]["boundaries"]["longitudinal_max"] = "dirichlet"
+        d2, g2, f2, t2 = parameters(self.case, self.root)
+        self.assertEqual((d,g,f), (d2,g2,f2))
+        self.assertNotEqual(t, t2)
+        self.case["external_field"].pop("boundaries")
+        with self.assertRaisesRegex(ValueError, "transverse"):
+            parameters(self.case, self.root)
+        self.case["geometry"].pop("extend_to_boundary")
+        legacy = parameters(self.case, self.root)
+        self.assertNotIn("boundaries", legacy[2])
+        self.assertNotIn("extend_to_boundary", legacy[1])
+        self.case["external_field"]["boundaries"] = dict(transverse="dirichlet")
+        self.assertEqual(legacy, parameters(self.case, self.root))
+        for invalid in ("neumann", {"x": "neumann"}, {"transverse": "open"}):
+            self.case["external_field"]["boundaries"] = invalid
+            with self.assertRaisesRegex(ValueError, "boundaries"):
+                parameters(self.case, self.root)
+
     def test_reuse_and_numbering(self):
         calls = []
         products = dict(design="vane_geometry.csv", geometry="vanes_manifest.json",

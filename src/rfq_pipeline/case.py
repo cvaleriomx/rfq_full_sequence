@@ -5,6 +5,8 @@ import re
 
 import yaml
 
+from .boundaries import boundaries, RF_DEFAULTS, SC_DEFAULTS
+
 
 def load_case(path):
     case = yaml.safe_load(Path(path).read_text())
@@ -46,9 +48,26 @@ def parameters(case, root):
     field["nx"], field["ny"], field["nz"] = field.pop("mesh")
     field["domain_radius_m"] = field.pop("domain_radius_mm")*1e-3
     field["z_min_m"] = field.pop("z_min_mm")*1e-3
+    bc = boundaries(field)
+    # Omit historical defaults so existing geometry and field keys remain reusable.
+    field.pop("boundaries", None)
+    if bc != RF_DEFAULTS:
+        field["boundaries"] = bc
+    extend = g.get("extend_to_boundary", False)
+    if not isinstance(extend, bool):
+        raise ValueError("geometry.extend_to_boundary must be true or false")
+    if extend:
+        if bc["transverse"] != "neumann":
+            raise ValueError("Extended biased vanes require external_field.boundaries.transverse: neumann")
+        geometry.update(extend_to_boundary=True, body_radius_m=field["domain_radius_m"])
     sc = case["space_charge"]
+    sc_bc = boundaries(sc, self_field=True)
+    if sc["enabled"] and sc["vanes"] == "none" and set(sc_bc.values()) == {"neumann"}:
+        raise ValueError("Space charge with all-Neumann boundaries requires grounded vanes")
     nx, ny, nz = sc["mesh"]
     tracking = dict(case["tracking"])
+    if sc_bc != SC_DEFAULTS:
+        tracking["boundaries"] = sc_bc
     spread = float(beam.pop("energy_sigma_ev", 0))
     if spread != 0:
         tracking["energy_sigma_ev"] = spread

@@ -44,8 +44,10 @@ Its on-axis comparison differentiates the interpolated design potential.
 
 ## Electrode field and particle interception
 
-Both 3D methods use the same metal profile. The domain has a grounded
-rectangular outer boundary. WARP MultiGrid3D solves Laplace's equation
+Both 3D methods use the same metal profile. The [outer boundary settings](CONFIGURATION.md#optional-potential-boundaries)
+are independent for the RF map and the self-field. The main example extends
+the vanes to the side walls, uses zero normal derivative on exposed transverse
+faces and grounds the longitudinal ends. WARP MultiGrid3D solves Laplace's equation
 with the electrode biases, then the code evaluates $-\nabla\Phi/V_0$.
 The normalized field is loaded once through `addnewegrd`.
 
@@ -55,6 +57,17 @@ The normalized field is loaded once through `addnewegrd`.
   combines a longitudinal `ZCylinder` and a `Box`. Balanced unions group
   up to 16 intervals. Each interval has constant aperture, so the longitudinal
   boundary is stepped. STL exports show the interpolated reference surface.
+
+The vane width remains twice the transverse tip radius. The center of the
+circular tip must lie inside the outer body limit. Warp clips any excess
+rear cylinder material at that limit, leaving the front arc unchanged.
+The minimum aperture alone does not determine whether adjacent vanes
+intersect. For each X/Y pair the transverse clearance is
+`hypot(ax + r, ay + r) - 2*r`, with positive local radial apertures.
+New manifests store the four minima in `transverse_gap_m`. Native checks
+include both sides of shared step faces. Swept meshes use a conservative
+circular bound minimized over each linear interval. These checks detect
+contact at common z and do not establish an electrical breakdown margin.
 
 The particle scraper tests a matching analytic or polygonal surface.
 A native RF map or grounded native vanes selects the stepped scraper.
@@ -73,7 +86,7 @@ $$
 
 The homogeneous boundary includes the induced response of the conductors.
 Applying the RF bias again in this solve would double count the external
-field. The tracking mesh has transverse Dirichlet and longitudinal Neumann
+field. The default tracking mesh has transverse Dirichlet and longitudinal Neumann
 boundaries. Particles encounter absorbing domain boundaries. The lab frame
 stays fixed for continuous injection. With `vanes: none`, space charge uses
 the transport solver without internal grounded vanes.
@@ -105,3 +118,26 @@ the highest beam speed too. Each of the $n$ macroparticles injected per
 step represents $w=I\Delta t/(en)$ protons. With the default parameters,
 $N=150$, $\Delta t\approx41.15$ ps and $w\approx642131$.
 The 90° reference width in TRANSOPTR does not restrict the CW injection phases.
+
+## Inspecting the external vane potential
+
+From the repository root, select a completed tracking run with a saved Warp map.
+
+```bash
+source scripts/activate_rfq.sh
+python scripts/view_potential.py 20 --z 1000 --span 120
+```
+
+The viewer reads the run's field path and multiplies the normalized potential
+by its intervane amplitude. It displays the signed static RF amplitude in kV,
+without time modulation or the beam self-field. The transverse cut snaps to
+the nearest z node. XZ and YZ pass through the axis. Use the slider, arrow
+keys or click either longitudinal plot to move the cut. The toolbar shows
+the nearest grid potential under the cursor. Toggle the transverse contours
+with the checkbox. Both z and span are in mm.
+
+A second window shows the signed on-axis longitudinal field Ez(0, 0, z)
+in MV/m over the entire map. It stays independent of the slice controls.
+Use `--project outputs/NAME` for a different case. Add `--save potential.png`
+to save only the potential figure without opening either window. No solver
+is started.

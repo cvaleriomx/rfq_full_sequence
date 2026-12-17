@@ -6,6 +6,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+from ..boundaries import apply_boundaries, boundaries
+
 
 PROTON_REST_ENERGY_EV = 938.27208816e6
 LIGHT_SPEED_MPS = 299_792_458.0
@@ -122,9 +124,7 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     wp.w3d.xmmin, wp.w3d.xmmax = float(x_axis[0]), float(x_axis[-1])
     wp.w3d.ymmin, wp.w3d.ymmax = float(y_axis[0]), float(y_axis[-1])
     wp.w3d.zmmin, wp.w3d.zmmax = float(z_axis[0]), float(z_axis[-1])
-    wp.w3d.bound0 = wp.neumann
-    wp.w3d.boundnz = wp.neumann
-    wp.w3d.boundxy = wp.dirichlet
+    apply_boundaries(wp, boundaries(tracking, self_field=True))
     wp.top.pbound0 = wp.absorb
     wp.top.pboundnz = wp.absorb
     wp.top.pboundxy = wp.absorb

@@ -11,6 +11,42 @@ cp configs/mirfq1.yaml configs/my_study.yaml
 python run_rfq.py my_study.yaml --design
 ```
 
+## Optional potential boundaries
+
+The main example uses the S22 boundary arrangement. Merge these entries
+into the existing YAML sections, keeping the mesh and beam settings.
+
+```yaml
+geometry:
+  extend_to_boundary: true
+  body_radius_mm: 18.0
+external_field:
+  boundaries:
+    transverse: neumann
+    longitudinal_min: dirichlet
+    longitudinal_max: dirichlet
+space_charge:
+  boundaries:
+    transverse: dirichlet
+    longitudinal_min: neumann
+    longitudinal_max: neumann
+```
+
+Each entry accepts `dirichlet` (zero potential) or `neumann` (zero normal
+derivative). The transverse setting applies to the four exposed side faces.
+The longitudinal settings apply independently at the lower and upper z limits.
+Particle absorption is separate. Extended RF vanes require transverse Neumann
+because the electrodes remain biased at the wall. Both geometry methods use
+the domain half-width as the effective body radius when extended. The same
+metal extent is used by the scraper and any grounded self-field electrodes.
+The Warp solver extends metal one cell beyond the wall to avoid coincident
+faces. The exported geometry stops at the wall.
+
+Older files without these keys retain finite vanes and all-Dirichlet external
+boundaries. For D22 set `extend_to_boundary: false` and change the external
+transverse setting to `dirichlet`. Omitted self-field entries default to the
+values above. Fully Neumann space charge requires grounded electrodes.
+
 ## Parameters and units
 
 | Key | Default | Meaning |
@@ -79,8 +115,8 @@ The unified and standalone interfaces use different key names and units.
 | Change | Earliest stage that needs new output |
 |---|---|
 | Beam energy, frequency, voltage, design phase, design sections or template contents | Design |
-| Tip size, body size, arc sampling or geometry method | Geometry |
-| External mesh, box dimensions or DC solver settings | Field |
+| Tip size, effective body size, extension, domain radius with extended vanes, arc sampling or geometry method | Geometry |
+| External mesh, RF boundaries, other box dimensions or DC solver settings | Field |
 | Source current, radius, spread, matching, particle count, tracking step, self-field settings or planes | Tracking |
 
 The first three stages identify inputs with a 16-character digest. The design
