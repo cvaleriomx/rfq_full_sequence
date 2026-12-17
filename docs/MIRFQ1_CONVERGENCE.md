@@ -318,6 +318,172 @@ python scripts/compare_mirfq1_ez.py "$base/design/d18c2dcc94a319db" \
 The PDF, plots, axial samples, cell RMS and section statistics are written to
 `outputs/MIRFQ1/ez_comparison/`.
 
+## 2026-12-15 · Native vane tracking, runs 015 and 016
+
+Run 016 (`b06845e`) used geometry `7d9f85ec7c27aca8` and field
+`041912242c67a563`. Only the tip radius changed in the saved YAML, increasing
+the width from 4 to 5 mm as well. Both runs used the native model, 55.2 kV,
+96 × 96 × 4640 intervals, 300 steps/RF, 5 + 170 periods, seed 2026 and no
+space charge. Percentages use all 3000 injected particles and the first
+forward crossing at 2.401 m. Energy windows are centered on 1 MeV.
+
+| Metric | 015 · 2 mm | 016 · 2.5 mm |
+|---|---:|---:|
+| Transmitted | 2689 (89.63%) | 2758 (91.93%) |
+| Capture ±1% | 853 (28.43%) | 1096 (36.53%) |
+| Capture ±2% | 1084 (36.13%) | 1568 (52.27%) |
+| Capture ±5% | 1287 (42.90%) | 1736 (57.87%) |
+| Below / above ±5% | 1402 / 0 | 1022 / 0 |
+| Remaining / missing without exit | 215 / 96 | 201 / 41 |
+| Median energy within ±5% (keV) | 996.55 | 1004.75 |
+| RMS energy spread within ±5% (keV) | 12.52 | 9.94 |
+| B₁ within ±5% | 0.931 | 0.972 |
+| RMS x / y within ±5% (mm) | 0.545 / 0.446 | 0.606 / 0.495 |
+| Tracking (s) | 651.07 | 645.61 |
+
+![Phase acceptance and exit energy for runs 015 and 016](figures/mirfq1_radius_015_016.png)
+
+Both runs captured 1272 common particle IDs within ±5%. Run 016 gained
+464 IDs (456 previously below the window) and lost 15 to the low-energy
+tail. Every sampled particle in the 90–270 degree entrance phase bins
+qualified in run 016. The larger captured population also had larger RMS
+sizes. These results apply to the combined change in radius and width at
+one seed and mesh resolution.
+
+## 2026-12-16 · Native tracking at 3.0 mm, run 017
+
+The original field stage stopped at the body clearance check. The endpoint
+exceeded the nominal 18 mm by 3.4e-16 m due to roundoff. The corrected
+check uses actual cylinder centers at interval midpoints, giving 0.329 µm
+minimum radial margin to the body limit. The aperture check still applies.
+Geometry `ddd5325d8a626af6` and field `39d3581bbea41fc3` used the settings
+of run 016 with a 3 mm radius and 6 mm width. The field converged to
+0.00357 V residual with 0.7529 MV/m spatial RMS on axis.
+
+Of 3000 particles, 2794 crossed the exit (93.13%). Counts within ±1%, ±2%
+and ±5% of 1 MeV were 1425 (47.50%), 1750 (58.33%) and 2092 (69.73%).
+702 exited below the ±5% window, 190 remained without an exit and 16 were
+missing. The ±5% population had median energy 1003.16 keV, standard
+deviation 12.73 keV, B₁ 0.957 and transverse RMS sizes 0.686 / 0.453 mm.
+Relative to 016 the wider capture came with higher energy spread. Both runs
+exclude space charge. The current minimum aperture check rejects 3.25 mm.
+
+## 2026-12-16 · Coupled native radius and width sweep, runs 018–020
+
+The new clearance check supersedes the minimum aperture rule in run 017.
+See [geometry details](PHYSICS.md). The flat back remains at 18 mm and width
+equals twice the radius. All three maps converged below 0.02 V. Conditions
+match 017 (96 × 96 × 4640, 300 steps/RF, 3000 injected protons, seed 2026,
+55.2 kV and no space charge). The numbers below use the first forward
+crossing at 2.401 m and percentages of the injected sample. The gap includes
+adjacent step faces and measures transverse clearance at common z.
+
+| Run | Radius (mm) | Field | Gap (mm) | RMS Ez (MV/m) | Residual (V) |
+|---|---:|---|---:|---:|---:|
+| 018 | 3.25 | `6e78db146bd4070a` | 3.829 | 0.7645 | 0.00182 |
+| 019 | 3.50 | `064749d187ee6a48` | 3.682 | 0.7755 | 0.00518 |
+| 020 | 4.00 | `f98658c79bd0712d` | 3.389 | 0.7954 | 0.00469 |
+
+| Run | Transmitted | ±1% | ±2% | ±5% | σE within ±5% (keV) | Below / remaining / missing |
+|---|---:|---:|---:|---:|---:|---:|
+| 017 | 93.13% | 47.50% | 58.33% | 69.73% | 12.73 | 702 / 190 / 16 |
+| 018 | 93.43% | 35.80% | 58.70% | 72.73% | 13.94 | 621 / 185 / 12 |
+| 019 | 93.90% | 32.17% | 61.67% | 76.47% | 15.51 | 523 / 182 / 1 |
+| 020 | 94.23% | 36.93% | 56.47% | 79.47% | 17.16 | 443 / 173 / 0 |
+
+![Native radius sweep](figures/mirfq1_native_radii.png)
+
+Among runs 015–020, 3 mm captured the most particles at 1 MeV ±1%,
+3.5 mm at ±2%, and 4 mm at ±5%. Width varied with radius. The best
+sampled radius depends on the acceptance window. Check mesh sensitivity
+and space charge before choosing a final geometry.
+
+```bash
+source scripts/activate_rfq.sh
+python run_rfq.py configs/mirfq1_native_r325.yaml
+python run_rfq.py configs/mirfq1_native_r35.yaml
+python run_rfq.py configs/mirfq1_native_r40.yaml
+python scripts/compare_native_radii.py outputs/MIRFQ1/runs/run_0{15,16,17,18,19,20}
+```
+
+Substitute local run IDs on a fresh installation. The comparison writes
+a CSV and PNG to `outputs/MIRFQ1/native_radii/`.
+
+## 2026-12-16 · Field-only boundary study based on run 020
+
+The native radius was 4 mm, width 8 mm and intervane voltage 55.2 kV.
+The transverse half-widths of 22, 33, 44 and 66 mm correspond to 96, 144,
+192 and 288 intervals per full transverse dimension. All cases use 4640
+longitudinal intervals from −10 to 2410.565 mm. Steps are 0.458333 mm
+transversely and 0.5216735 mm longitudinally. No particles or space charge.
+
+- D uses 18 mm vanes and zero potential on all six outer faces.
+- N extends the vanes to the transverse walls and uses zero normal derivative
+  on all exposed faces including both z ends. This is a reflecting boundary,
+  distinct from a floating conductor or an open boundary at infinity.
+- F22 keeps the 18 mm vanes and changes only the four transverse faces to Neumann.
+- S22 extends the vanes with transverse Neumann and grounded z ends.
+
+All runs used Warp MultiGrid3D on one quadrant with exact reflection in x
+and y. The positive XZ and YZ cuts of D22 agree with the original full run
+020 potential to within 5.3e-8 V. Extended boxes cross the numerical wall by
+one step to avoid a coincident face. Only the part inside the domain is solved.
+The wall nodes inside the vanes were checked at ±27.6 kV at mid-length.
+
+![Potential slices](figures/potentials.png)
+
+Metrics cover z from 0 to 2400.565 mm. The ideal KT reference uses the
+64-point TRANSOPTR harmonics as in the earlier field comparison, with
+potential V A10 cos(ψ)/2, energy-gain field V A10 k sin(ψ)/2 and G = V A01
+in SI units. G is half the difference of the x and y second derivatives of
+potential at the axis. Each relative difference uses RMS of pointwise
+differences divided by the reference RMS. The core metric uses the vector
+field over all grid points within 2 mm of the axis. Axis cuts use double
+precision. Core differences use the saved single precision potential.
+
+| Case | Residual (V) | Ez RMS (MV/m) | ΔEz vs D22 (%) | ΔG vs D22 (%) | ΔE core vs D22 (%) | ΔEz vs KT (%) |
+|---|---:|---:|---:|---:|---:|---:|
+| D22 | 0.004687 | 0.795400 | 0.000000 | 0.00000 | 0.00000 | 5.52407 |
+| D33 | 0.004687 | 0.795395 | 0.000614 | 0.02274 | 0.02239 | 5.52421 |
+| D44 | 0.004687 | 0.795394 | 0.000713 | 0.02599 | 0.02559 | 5.52423 |
+| D66 | 0.004687 | 0.795394 | 0.000752 | 0.02696 | 0.02655 | 5.52424 |
+| N22 | 0.004776 | 0.795392 | 0.001031 | 0.05957 | 0.05848 | 5.52431 |
+| N33 | 0.006510 | 0.795389 | 0.001410 | 0.07561 | 0.07424 | 5.52438 |
+| N44 | 0.006519 | 0.795389 | 0.001442 | 0.07997 | 0.07853 | 5.52438 |
+| N66 | 0.006519 | 0.795389 | 0.001449 | 0.08212 | 0.08064 | 5.52439 |
+| S22 | 0.004776 | 0.795392 | 0.001031 | 0.04614 | 0.04544 | 5.52431 |
+| F22 | 0.004687 | 0.795394 | 0.000799 | 0.03763 | 0.03705 | 5.52426 |
+
+![Boundary sensitivity](figures/boundaries.png)
+![Exit fields](figures/exit_fields.png)
+
+The ideal RMS values are 7.5873 kV, 0.81057 MV/m and 2.8532 GV/m².
+The on-axis Ez RMS magnitude is about 1.87% lower in Warp. The profile
+difference is 5.52% relative to KT, with its largest absolute deviation near
+224.31 cm. The N66 minus D22 gradient difference peaks near 240.01 cm
+at 0.03984 GV/m². The pointwise maximum in the 50–2350 mm interior is
+0.00232 GV/m². Retain D22 for on-axis field studies at this resolution.
+Check the longitudinal boundary separately for fringe-sensitive studies.
+Small differences at the solver tolerance should not be used to rank designs.
+No tracking or beam performance conclusions were drawn.
+
+To reproduce from the repository root with the existing 020 artifacts, run
+
+```bash
+source scripts/activate_rfq.sh
+for r in 22 33 44 66; do
+    python scripts/mirfq1_boundaries.py D "$r"
+    python scripts/mirfq1_boundaries.py N "$r"
+done
+python scripts/mirfq1_boundaries.py F 22
+python scripts/mirfq1_boundaries.py S 22
+python scripts/compare_mirfq1_boundaries.py
+```
+
+The isolated outputs under `outputs/MIRFQ1/boundary_study` include each
+quadrant potential in volts (x,y,z), axis and plane data, comparison.csv,
+core.csv, regions.csv and axis.csv. They are separate from tracking maps.
+
 ## Template for the next entry
 
 - Date, branch, commit, project and run ID
