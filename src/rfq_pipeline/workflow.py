@@ -99,6 +99,26 @@ def completed(folder):
     return path.exists() and json.loads(path.read_text()).get("status") == "complete"
 
 
+def stability_maps(field, compare_meshes):
+    """Select completed maps with identical geometry, box and solver settings."""
+    def fixed(folder):
+        data = json.loads((folder/"inputs.json").read_text())
+        mesh = tuple(data.pop(k) for k in ("nx", "ny", "nz"))
+        return data, mesh
+
+    if not completed(field) or not (field/"fieldmap.h5").exists():
+        return {}
+    settings, mesh = fixed(field)
+    choices = {mesh:field/"fieldmap.h5"}
+    if compare_meshes:
+        for folder in sorted(field.parent.iterdir()):
+            if completed(folder) and (folder/"fieldmap.h5").exists() and (folder/"inputs.json").exists():
+                other, shape = fixed(folder)
+                if other == settings:
+                    choices.setdefault(shape, folder/"fieldmap.h5")
+    return {"warp_"+"x".join(map(str,k)):choices[k] for k in sorted(choices)}
+
+
 def workflow(root, path, stage=None, number=None):
     case = load_case(path)
     base = root / "outputs" / case["project"]["name"]
@@ -131,7 +151,7 @@ def workflow(root, path, stage=None, number=None):
         for name, folder, inputs, product in stages:
             if completed(folder) and product.exists():
                 print(f"{name} ✓ {folder}", flush=True)
-            elif stage is None or name == stage:
+            elif stage is None or name == stage or (stage == "stability" and name == "design"):
                 launch(root, name, folder, inputs, case)
                 if not product.exists():
                     raise RuntimeError(f"Missing {product}")
@@ -139,6 +159,26 @@ def workflow(root, path, stage=None, number=None):
                 raise ValueError(f"Run --{name} first for this configuration")
             if name == stage:
                 return folder
+            if name == "design" and stage == "stability":
+                from rfq_transop_design.stability import study
+                maps = stability_maps(field, case.get("stability", {}).get("compare_cached_meshes", True))
+                dest = new_run(base/"stability"/design.name)
+                info = dict(metadata(root), stage=stage, status="running")
+                save(dest/"metadata.json", info)
+                (dest/"config.yaml").write_text(yaml.safe_dump(case, sort_keys=False))
+                print(f"Stability study → {dest}", flush=True)
+                try:
+                    report = study(design, dest, case, maps)
+                    info["status"] = "complete"
+                finally:
+                    if info["status"] == "running":
+                        info["status"] = "failed"
+                    save(dest/"metadata.json", info)
+                print(f"Resolved periods: {report['resolved_all_axes']}/{report['periods']}"
+                      f" ({report['resolved_before_limits']} before envelope limits)")
+                for warning in report["warnings"]:
+                    print("Warning:", warning)
+                return dest
         if "matching" in t:
             from .tracking import proton_speed, PROTON_REST_ENERGY_EV
             from .tracking.matching import match
@@ -161,6 +201,8 @@ def main(root):
                                      allow_abbrev=False)
     parser.add_argument("case", type=Path, help="YAML path or filename in configs/")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--stability", dest="stage", action="store_const", const="stability",
+                       help="Compare fixed RFQ optics, local buckets and axial acceptance")
     for stage in STAGES:
         group.add_argument("--"+stage, dest="stage", action="store_const", const=stage)
     parser.add_argument("--run", type=int, help="Run number for --analysis (default latest completed)")

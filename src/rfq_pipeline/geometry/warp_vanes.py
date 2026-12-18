@@ -80,9 +80,10 @@ def build_geometry(config):
     s=config.section('warp_vanes'); source=config.resolve(s['profiles'])
     data=read_profiles(source)
     radius=float(s['tip_radius_m']); body=float(s['body_radius_m'])
-    # Avoid intersection of adjacent pole bodies.
-    if radius>=np.min(data[:,[1,3]]):
-        raise ValueError('tip_radius_m must be smaller than the minimum aperture to avoid intersecting vanes')
+    from .native_vanes import check_clearance
+    profiles = {name: (i//2, abs(data[:,i+1])) for i,name in
+                enumerate(("x_plus","x_minus","y_plus","y_minus"))}
+    gaps = check_clearance(profiles, radius, stepped=s.get("geometry_method") == "native")
     output=config.output_dir;output.mkdir(parents=True,exist_ok=True)
     items=[]
     for name,column,axis,sign in [('x_plus',1,'x',1),('x_minus',2,'x',-1),('y_plus',3,'y',1),('y_minus',4,'y',-1)]:
@@ -97,20 +98,29 @@ def build_geometry(config):
               'geometry_model':('Stepped ZCylinder and Box unions, midpoint tips, no FF metal'
                                 if s.get('geometry_method') == 'native' else
                                 'Swept semicircular tip and rectangular body; flat end caps, no FF metal'),
-              'conductors':items,'physical_validation':'not performed'}
+              'transverse_gap_m':gaps,'conductors':items,'physical_validation':'not performed'}
+    if s.get("extend_to_boundary"):
+        manifest["extend_to_boundary"] = True
     (output/'vanes_manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     export_geometry_views(output)
     return manifest
 
 
-def load_conductors(wp,manifest_path):
+def load_conductors(wp,manifest_path,*,padding=0.):
     path=Path(manifest_path);manifest=json.loads(path.read_text()); objects=[]
     if manifest.get("geometry_method") == "native":
         from .native_vanes import native_conductors
-        return list(native_conductors(wp, path, grounded=False))
+        return list(native_conductors(wp, path, grounded=False, padding=padding))
     for item in manifest['conductors']:
         with np.load(path.parent/item['mesh']) as d:
-            triangles=np.asfortranarray(d['vertices_m'][d['faces']].transpose(2,1,0))
+            vertices = d["vertices_m"]
+            if padding:
+                # Keep STL and scraper at the wall, avoid coincident faces in Warp.
+                axis = 0 if item["name"].startswith("x") else 1
+                along = vertices[:, axis]
+                back = np.abs(along) == manifest["body_radius_m"]
+                along[back] += np.sign(along[back])*padding
+            triangles=np.asfortranarray(vertices[d['faces']].transpose(2,1,0))
         objects.append(wp.Triangles(triangles,voltage=item['voltage_v'],condid=item['condid']))
     return objects
 

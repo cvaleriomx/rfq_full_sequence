@@ -5,6 +5,9 @@ import re
 
 import yaml
 
+from .boundaries import boundaries, RF_DEFAULTS, SC_DEFAULTS
+from .fields import DEFAULT_DFILL
+
 
 def load_case(path):
     case = yaml.safe_load(Path(path).read_text())
@@ -22,6 +25,7 @@ def parameters(case, root):
     design = deepcopy(case)
     for key in ("project", "geometry", "external_field", "tracking", "space_charge", "diagnostics"):
         design.pop(key)
+    design.pop("stability", None)
     matching = design.pop("matching", {})
     rf = design["rf"]
     rf["frequency_hz"] = rf.pop("frequency_mhz") * 1e6
@@ -42,12 +46,30 @@ def parameters(case, root):
                     body_radius_m=g["body_radius_mm"]*1e-3, arc_points=g["arc_points"],
                     intervane_voltage_v=rf["vane_voltage_kv"]*1e3)
     field = dict(case["external_field"])
+    field.setdefault("dfill", DEFAULT_DFILL)
     field["nx"], field["ny"], field["nz"] = field.pop("mesh")
     field["domain_radius_m"] = field.pop("domain_radius_mm")*1e-3
     field["z_min_m"] = field.pop("z_min_mm")*1e-3
+    bc = boundaries(field)
+    # Omit historical defaults so existing geometry and field keys remain reusable.
+    field.pop("boundaries", None)
+    if bc != RF_DEFAULTS:
+        field["boundaries"] = bc
+    extend = g.get("extend_to_boundary", False)
+    if not isinstance(extend, bool):
+        raise ValueError("geometry.extend_to_boundary must be true or false")
+    if extend:
+        if bc["transverse"] != "neumann":
+            raise ValueError("Extended biased vanes require external_field.boundaries.transverse: neumann")
+        geometry.update(extend_to_boundary=True, body_radius_m=field["domain_radius_m"])
     sc = case["space_charge"]
+    sc_bc = boundaries(sc, self_field=True)
+    if sc["enabled"] and sc["vanes"] == "none" and set(sc_bc.values()) == {"neumann"}:
+        raise ValueError("Space charge with all-Neumann boundaries requires grounded vanes")
     nx, ny, nz = sc["mesh"]
     tracking = dict(case["tracking"])
+    if sc_bc != SC_DEFAULTS:
+        tracking["boundaries"] = sc_bc
     spread = float(beam.pop("energy_sigma_ev", 0))
     if spread != 0:
         tracking["energy_sigma_ev"] = spread

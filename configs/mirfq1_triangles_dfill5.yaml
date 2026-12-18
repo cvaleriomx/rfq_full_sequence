@@ -1,0 +1,114 @@
+project:
+  name: MIRFQ1
+beam_diagnostics:
+  envelope_multiplier: 1.0  # Multiplier of the native TRANSOPTR envelope.
+  envelope_convention: unconfirmed  # Set to rms only after verifying input convention.
+  max_occupancy: 1.0
+  max_divergence_mrad: null
+  max_pair_advance_deg: null
+  matched_reference_csv: null
+beam:
+  current_ma: 10.0  # CW tracking only. TRANSOPTR retains its reference beam.
+  radius_mm: 1.0
+  energy_sigma_ev: 0.0  # CW only, Gaussian truncated at four sigma
+  transverse_velocity_sigma_mps: 1000.0
+  initialization: template_twiss
+  longitudinal_full_width_deg: 90.0  # Full native ellipsoid width, not RMS/FWHM.
+  energy_initial_mev: 0.030
+  energy_target_mev: 1.000
+  energy_tolerance_mev: 0.010  # 1% accepted for this study
+rf:
+  frequency_mhz: 162.0
+  vane_voltage_kv: 55.2
+  tracking_phase_deg: -90.0
+  phi_start_deg: -90.0
+  phi_end_deg: -30.0
+transoptr:
+  runner: optr
+  f65_gradient: false  # true selects the local RFQSC element
+  command: scripts/runoptr.sh
+  template_data: configs/mirfq1_transoptr.dat
+iteration:
+  max_cells: 220
+
+phase_control:
+  enabled: true
+  tolerance_deg: 0.15
+  max_trials: 12
+  field_points_per_cell: 16
+
+sections:
+  enabled: true
+  scheme: nfsp
+  rm_cells: 4
+  rm_entrance_aperture_cm: 1.2
+  B_rm: 8.0
+  B_peak: 12.0
+  B_acc: 10.0
+  ms_cells_after_rm: 20
+  mb_cells: 50
+  mba_cells: 25
+  sh_cells: 20
+  gb_cells: 60
+  m_sh: 1.08
+  m_acc: 1.8
+  phi_acc_deg: -30.0
+exit:
+  enabled: true
+  transition_cells: 1
+  transition_length_factor: 0.5
+  opening_cells: 3
+  final_aperture_cm: rm_entrance  # Follow the RM entrance radius (currently 1.2 cm).
+  unmodulated_length_cm: 2.0
+  fringe_length_cm: 1.0
+
+geometry:
+  method: triangles
+  tip_radius_mm: 2.0
+  body_radius_mm: 18.0
+  arc_points: 12
+
+external_field:
+  dfill: 5
+  mesh: [96, 96, 4640]
+  domain_radius_mm: 22.0
+  z_min_mm: -10.0
+  solver_tolerance_v: 0.02
+  solver_max_iters: 1000
+
+tracking:
+  mode: continuous
+  random_seed: 2026
+  particles_per_step: 2
+  steps_per_period: 300
+  injection_periods: 5
+  coast_periods: 170
+  injection_z_m: 0.0
+  step_fraction_of_field_dz: 0.1
+
+space_charge:
+  enabled: false
+  vanes: native  # set none to omit grounded electrodes
+  mesh: [32, 32, 4200]
+
+# Only used by --stability. The fixed-geometry study uses the TRANSOPTR beam.
+stability:
+  # current_ma: 1.0  # defaults to beam.current_ma
+  # emittance_n_mm_mrad: 0.048  # defaults to the common mode-5 template RMS value
+  phase_samples: 360
+  energy_samples: 21
+  energy_half_range_ev: 1500
+  phase_refinement_deg: 1.0
+  compare_cached_meshes: true
+
+matching:
+  enabled: false
+  method: minimax
+  # Optional normalized RMS emittances [x, y] in mm mrad.
+  # emittance_n_mm_mrad: [0.25, 0.25]
+
+diagnostics:
+  phase_bins: 12
+  energy_bins: 12
+  planes_m: [0.001, 0.3, 1.0, 2.0, 2.401]
+  capture_tolerance: 0.05

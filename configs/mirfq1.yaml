@@ -65,10 +65,16 @@ exit:
 geometry:
   method: triangles  # triangles or native
   tip_radius_mm: 2.0
-  body_radius_mm: 18.0
+  body_radius_mm: 18.0  # Used only for finite vanes
+  extend_to_boundary: true
   arc_points: 12
 
 external_field:
+  dfill: 4
+  boundaries:
+    transverse: neumann
+    longitudinal_min: dirichlet
+    longitudinal_max: dirichlet
   mesh: [48, 48, 1160]
   domain_radius_mm: 22.0
   z_min_mm: -10.0
@@ -86,9 +92,23 @@ tracking:
   step_fraction_of_field_dz: 0.1
 
 space_charge:
+  boundaries:
+    transverse: dirichlet
+    longitudinal_min: neumann
+    longitudinal_max: neumann
   enabled: false
   vanes: native  # set none to omit grounded electrodes
   mesh: [32, 32, 4200]
+
+# Only used by --stability. The fixed-geometry study uses the TRANSOPTR beam.
+stability:
+  # current_ma: 1.0  # defaults to beam.current_ma
+  # emittance_n_mm_mrad: 0.048  # defaults to the common mode-5 template RMS value
+  phase_samples: 360
+  energy_samples: 21
+  energy_half_range_ev: 1500
+  phase_refinement_deg: 1.0
+  compare_cached_meshes: true
 
 matching:
   enabled: false

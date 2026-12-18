@@ -5,6 +5,8 @@ import h5py
 import numpy as np
 import pandas as pd
 
+from . import DEFAULT_DFILL
+from ..boundaries import apply_boundaries, boundaries
 from ..geometry.warp_vanes import build_geometry, load_conductors, load_warp, read_profiles
 
 
@@ -12,7 +14,11 @@ def prepare_warp(config,dry_run=False, *, geometry_dir=None):
     s=config.section('warp_vanes'); data=read_profiles(config.resolve(s['profiles']))
     nx,ny,nz=[int(s[k]) for k in ('nx','ny','nz')]
     radius=float(s['domain_radius_m']); zmin=float(s.get('z_min_m',data[0,0]-.01));zmax=float(s.get('z_max_m',data[-1,0]+.02))
-    if min(nx,ny,nz)<4 or nx%2 or ny%2 or zmin>=data[0,0] or zmax<=data[-1,0] or radius<=float(s['body_radius_m']):
+    bc = boundaries(s)
+    extended = s.get("extend_to_boundary", False)
+    if extended and (bc["transverse"] != "neumann" or radius != s["body_radius_m"]):
+        raise ValueError("Extended vanes require transverse Neumann and body radius equal to domain radius")
+    if min(nx,ny,nz)<4 or nx%2 or ny%2 or zmin>=data[0,0] or zmax<=data[-1,0] or (not extended and radius<=float(s['body_radius_m'])):
         raise ValueError('Use even nx/ny, >=4 intervals, and a domain enclosing the complete metal')
     method = s.get("geometry_method", "triangles")
     if method not in ("native", "triangles"):
@@ -24,6 +30,12 @@ def prepare_warp(config,dry_run=False, *, geometry_dir=None):
           'metal_z_m':[float(data[0,0]),float(data[-1,0])],
           'field_storage_mib':4*8*(nx+1)*(ny+1)*(nz+1)/1024**2,
           'purpose':'DC geometry/field preparation; mesh convergence and beam acceptance still required'}
+    dfill = s.get("dfill", DEFAULT_DFILL)
+    if isinstance(dfill, bool) or not isinstance(dfill, (int, float)) or not np.isfinite(dfill) or dfill < 0:
+        raise ValueError("dfill must be a finite, nonnegative number of grid steps")
+    plan["dfill"] = dfill
+    plan["boundaries"] = bc
+    plan["extend_to_boundary"] = extended
     if dry_run:return plan
     config.output_dir.mkdir(parents=True,exist_ok=True)
     # Never leave an old field paired with newly generated conductors after a failure.
@@ -35,20 +47,23 @@ def prepare_warp(config,dry_run=False, *, geometry_dir=None):
     manifest = json.loads(manifest_path.read_text())
     if manifest.get("geometry_method","triangles") != method:
         raise ValueError("Geometry method differs from prepared vanes")
+    if manifest.get("extend_to_boundary", False) != extended or manifest["body_radius_m"] != s["body_radius_m"]:
+        raise ValueError("Vane extension differs from prepared geometry")
     wp=load_warp(bool(s.get('serial',True)))
     wp.top.lprntpara=False;wp.top.lpsplots=False
     wp.w3d.nx,wp.w3d.ny,wp.w3d.nz=nx,ny,nz
     wp.w3d.xmmin=wp.w3d.ymmin=-radius;wp.w3d.xmmax=wp.w3d.ymmax=radius
     wp.w3d.zmmin=zmin;wp.w3d.zmmax=zmax
-    wp.w3d.bound0=wp.w3d.boundnz=wp.w3d.boundxy=wp.dirichlet
+    apply_boundaries(wp, bc)
     solver=wp.MultiGrid3D(mgtol=float(s.get('solver_tolerance_v',.01)),mgmaxiters=int(s.get('solver_max_iters',500)))
     wp.registersolver(solver)
-    conductors=load_conductors(wp,manifest_path)
-    for conductor in conductors: solver.installconductor(conductor)
+    conductors=load_conductors(wp,manifest_path,padding=max(plan["spacing_m"][:2]) if extended else 0.)
+    for conductor in conductors:
+        solver.installconductor(conductor, dfill=dfill)
     wp.package('w3d');wp.generate();wp.fieldsolve()
     residual=float(solver.mgerror)
     report={**plan,'solver_residual_v':residual,'solver_converged':bool(np.isfinite(residual) and residual<=float(s.get('solver_tolerance_v',.01))),
-            'manifest':str(manifest_path),'boundary_condition':'grounded rectangular outer boundary',
+            'manifest':str(manifest_path),'boundary_condition':', '.join(f'{k}={v}' for k,v in bc.items()),
             'beam_dynamics_validated':False}
     (config.output_dir/'warp_preparation.json').write_text(json.dumps(report,indent=2)+'\n')
     if not report['solver_converged']:raise RuntimeError('Warp DC solver did not converge; inspect warp_preparation.json')
@@ -56,9 +71,20 @@ def prepare_warp(config,dry_run=False, *, geometry_dir=None):
     if phi.shape!=(nx+1,ny+1,nz+1):raise ValueError(f'Unexpected Warp potential shape {phi.shape}')
     voltage=float(s['intervane_voltage_v']);axes=[np.linspace(-radius,radius,nx+1),np.linspace(-radius,radius,ny+1),np.linspace(zmin,zmax,nz+1)]
     fields=[-d for d in np.gradient(phi/voltage,*axes,edge_order=2)]
+    # One-sided finite differences do not preserve Warp's exact normal condition.
+    if bc["transverse"] == "neumann":
+        fields[0][[0, -1], :, :] = 0.
+        fields[1][:, [0, -1], :] = 0.
+    if bc["longitudinal_min"] == "neumann":
+        fields[2][:, :, 0] = 0.
+    if bc["longitudinal_max"] == "neumann":
+        fields[2][:, :, -1] = 0.
     if not np.isfinite(phi).all():raise ValueError('Non-finite Warp potential')
     with h5py.File(config.output_dir/'fieldmap.incomplete.h5','w') as h:
         h.attrs.update(geometry_method=method,profile_sha256=manifest['source_sha256'],source='Warp MultiGrid3D conductor DC solution',axis_order='xyz',normalization='per V_intervane',geometry_manifest=str(manifest_path) if manifest_path.parent != config.output_dir else 'vanes_manifest.json')
+        h.attrs["dfill"] = dfill
+        h.attrs["boundaries"] = json.dumps(bc)
+        h.attrs["extend_to_boundary"] = extended
         for name,axis in zip('xyz',axes):h.create_dataset('axes/'+name+'_m',data=axis)
         for name,field in zip(['phi_per_v','ex_vpm_per_v','ey_vpm_per_v','ez_vpm_per_v'],[phi/voltage,*fields]):
             h.create_dataset('fields/'+name,data=field,compression='gzip',shuffle=True)
