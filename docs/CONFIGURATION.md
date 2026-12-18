@@ -71,6 +71,7 @@ values above. Fully Neumann space charge requires grounded electrodes.
 | `geometry.method` | triangles | Choose `triangles` or `native`. |
 | `geometry.tip_radius_mm`, `body_radius_mm` | 2, 18 | Circular tip radius and outer radial extent. |
 | `geometry.arc_points` | 12 | Arc subdivisions in the reference mesh. Use an even value of at least four for native electrodes. |
+| `external_field.dfill` | 4 | Depth in grid steps used by Warp to fix the external electrode potential at interior nodes. Changing it selects a separate field map for tracking. |
 | `external_field.mesh` | [48, 48, 1160] | Numbers of intervals in x, y and z. Transverse counts must be even. |
 | `external_field.domain_radius_mm`, `z_min_mm` | 22, −10 | Transverse half-width of the rectangular domain and upstream limit. The downstream limit is 20 mm beyond the metal. |
 | `external_field.solver_tolerance_v`, `solver_max_iters` | 0.02, 1000 | DC multigrid convergence threshold and iteration limit. |
@@ -127,6 +128,9 @@ geometry identifier. Reuse requires a completed stage and its primary product.
 The launcher does not hash the solver binaries, code changes or every generated
 file. Use a new project name when those change. Avoid concurrent preparation of
 the same stage in one project.
+
+Saved field maps created before the fill-depth option used Warp’s default of 2.
+To reproduce those solves, set `external_field.dfill: 2` explicitly.
 
 Tracking always allocates a new run, including after a failed run. Use
 `--analysis --run 3` to regenerate analysis files for a completed run.

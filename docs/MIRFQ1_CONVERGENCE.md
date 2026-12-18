@@ -484,6 +484,58 @@ The isolated outputs under `outputs/MIRFQ1/boundary_study` include each
 quadrant potential in volts (x,y,z), axis and plane data, comparison.csv,
 core.csv, regions.csv and axis.csv. They are separate from tracking maps.
 
+## 2026-12-18 · External conductor fill depth, runs 014, 021 and 022
+
+Runs 021 and 022 reuse the design `d18c2dcc94a319db` and triangle geometry
+`652050e664d70f32` from run 014. Tip radius 2 mm, width 4 mm, finite vanes
+ending at 18 mm, D22 boundaries, grid 96 × 96 × 4640 and solver tolerance
+0.02 V. The CW tracking samples used 3000 macroparticles, seed 2026, five injection
+periods and 170 subsequent periods at 300 steps per period, without space
+charge. Both new runs used the same local revision based on `b620523`.
+The two input YAML files differ only in `external_field.dfill`.
+
+Warp uses the fill depth in grid steps to select interior nodes at fixed
+electrode voltage. The full external potential maps for depths 4 and 5
+differ at 394,590 of 43,667,169 nodes. All changed nodes lie in the metal
+according to the swept triangular geometry. The largest absolute change is
+3.49e-8 V. At the stored nodes within a radius of 2 mm from the beam axis,
+all three electric field components are identical for depths 4 and 5 from
+z = 0 to 2.400565 m. Relative to the depth-2 baseline, the vector field
+RMS difference there is 0.00744 V/m (1.91e-7% of the baseline RMS).
+At x = 11.917 mm, y = 0, z = 999.960 mm the interior potential is
+27599.996463 V at depth 2, 27599.999999971 V at depth 4 and 27600 V at depth 5.
+
+Exit counts use the first forward crossing of z = 2.401 m. Percentages
+refer to all injected protons. The energy spread is for the ±5% group.
+The three counts in the penultimate column give the low-energy transmitted
+tail, survivors without a forward exit, and missing particles without a forward
+exit. The high-energy transmitted tail is empty for all three runs.
+
+| Run | dfill | Field | Residual (V) | Transmitted | ±1% (%) | ±2% (%) | ±5% (%) | σE (keV) | Low / remaining / missing | Tracking (s) |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 014 | 2 | `2b65a396be277fca` | 0.0068867 | 2686 | 28.87 | 35.30 | 43.40 | 13.0271 | 1384 / 211 / 103 | 680 |
+| 021 | 4 | `3add7cdde6f6ee6f` | 0.0009293 | 2686 | 28.87 | 35.30 | 43.40 | 13.0271 | 1384 / 211 / 103 | 717 |
+| 022 | 5 | `827083b49eb7205c` | 0.0009293 | 2686 | 28.87 | 35.30 | 43.40 | 13.0271 | 1384 / 211 / 103 | 724 |
+
+Depths 4 and 5 had 0 changes in the exit classifications by particle ID. The paired exit energy difference had an RMS of 0 eV and a maximum absolute value of 0 eV.
+Depths 2 and 4 had 0 changes in the exit classifications by particle ID. The paired exit energy difference had an RMS of 1.57291 eV and a maximum absolute value of 63.0527 eV.
+
+![Axial field differences and capture versus energy window](figures/mirfq1_dfill.png)
+
+The five-plane crossing tables for runs 021 and 022 are byte-identical (14,601 events). Final survivor IDs, positions and velocities also match exactly in the saved arrays.
+
+The comparison covers this grid, seed and external electrostatic solve.
+Run the following commands from the repository root with the RFQ environment active.
+
+```bash
+python run_rfq.py configs/mirfq1_triangles_dfill4.yaml
+python run_rfq.py configs/mirfq1_triangles_dfill5.yaml
+python scripts/view_potential.py 21 --z 1000 --span 120
+python scripts/view_potential.py 22 --z 1000 --span 120
+```
+
+Use the newly assigned run numbers on another installation.
+
 ## Template for the next entry
 
 - Date, branch, commit, project and run ID

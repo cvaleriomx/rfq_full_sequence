@@ -70,6 +70,7 @@ geometry:
   arc_points: 12
 
 external_field:
+  dfill: 4
   boundaries:
     transverse: neumann
     longitudinal_min: dirichlet

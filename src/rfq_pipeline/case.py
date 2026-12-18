@@ -6,6 +6,7 @@ import re
 import yaml
 
 from .boundaries import boundaries, RF_DEFAULTS, SC_DEFAULTS
+from .fields import DEFAULT_DFILL
 
 
 def load_case(path):
@@ -45,6 +46,7 @@ def parameters(case, root):
                     body_radius_m=g["body_radius_mm"]*1e-3, arc_points=g["arc_points"],
                     intervane_voltage_v=rf["vane_voltage_kv"]*1e3)
     field = dict(case["external_field"])
+    field.setdefault("dfill", DEFAULT_DFILL)
     field["nx"], field["ny"], field["nz"] = field.pop("mesh")
     field["domain_radius_m"] = field.pop("domain_radius_mm")*1e-3
     field["z_min_m"] = field.pop("z_min_mm")*1e-3

@@ -5,6 +5,7 @@ import h5py
 import numpy as np
 import pandas as pd
 
+from . import DEFAULT_DFILL
 from ..boundaries import apply_boundaries, boundaries
 from ..geometry.warp_vanes import build_geometry, load_conductors, load_warp, read_profiles
 
@@ -29,6 +30,10 @@ def prepare_warp(config,dry_run=False, *, geometry_dir=None):
           'metal_z_m':[float(data[0,0]),float(data[-1,0])],
           'field_storage_mib':4*8*(nx+1)*(ny+1)*(nz+1)/1024**2,
           'purpose':'DC geometry/field preparation; mesh convergence and beam acceptance still required'}
+    dfill = s.get("dfill", DEFAULT_DFILL)
+    if isinstance(dfill, bool) or not isinstance(dfill, (int, float)) or not np.isfinite(dfill) or dfill < 0:
+        raise ValueError("dfill must be a finite, nonnegative number of grid steps")
+    plan["dfill"] = dfill
     plan["boundaries"] = bc
     plan["extend_to_boundary"] = extended
     if dry_run:return plan
@@ -53,7 +58,8 @@ def prepare_warp(config,dry_run=False, *, geometry_dir=None):
     solver=wp.MultiGrid3D(mgtol=float(s.get('solver_tolerance_v',.01)),mgmaxiters=int(s.get('solver_max_iters',500)))
     wp.registersolver(solver)
     conductors=load_conductors(wp,manifest_path,padding=max(plan["spacing_m"][:2]) if extended else 0.)
-    for conductor in conductors: solver.installconductor(conductor)
+    for conductor in conductors:
+        solver.installconductor(conductor, dfill=dfill)
     wp.package('w3d');wp.generate();wp.fieldsolve()
     residual=float(solver.mgerror)
     report={**plan,'solver_residual_v':residual,'solver_converged':bool(np.isfinite(residual) and residual<=float(s.get('solver_tolerance_v',.01))),
@@ -76,6 +82,7 @@ def prepare_warp(config,dry_run=False, *, geometry_dir=None):
     if not np.isfinite(phi).all():raise ValueError('Non-finite Warp potential')
     with h5py.File(config.output_dir/'fieldmap.incomplete.h5','w') as h:
         h.attrs.update(geometry_method=method,profile_sha256=manifest['source_sha256'],source='Warp MultiGrid3D conductor DC solution',axis_order='xyz',normalization='per V_intervane',geometry_manifest=str(manifest_path) if manifest_path.parent != config.output_dir else 'vanes_manifest.json')
+        h.attrs["dfill"] = dfill
         h.attrs["boundaries"] = json.dumps(bc)
         h.attrs["extend_to_boundary"] = extended
         for name,axis in zip('xyz',axes):h.create_dataset('axes/'+name+'_m',data=axis)

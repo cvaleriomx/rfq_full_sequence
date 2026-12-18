@@ -26,6 +26,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(design["rf"]["frequency_hz"], tracking["rf_frequency_hz"])
         self.assertEqual(field["nz"], 1160)
 
+    def test_external_field_fill_depth_default_and_override(self):
+        settings = self.case["external_field"]
+        settings.pop("dfill", None)
+        implicit = parameters(self.case, self.root)
+        self.assertEqual(implicit[2]["dfill"], 4)
+        settings["dfill"] = 4
+        self.assertEqual(parameters(self.case, self.root), implicit)
+        for depth in (2, 5):
+            settings["dfill"] = depth
+            design, geometry, field, tracking = parameters(self.case, self.root)
+            self.assertEqual(field, dict(implicit[2], dfill=depth))
+            self.assertEqual((design, geometry, tracking), (implicit[0], implicit[1], implicit[3]))
+
     def test_optional_boundaries(self):
         d, g, f, t = parameters(self.case, self.root)
         self.assertEqual(g["body_radius_m"], f["domain_radius_m"])

@@ -115,6 +115,7 @@ class NativeTests(unittest.TestCase):
                 self.assertAlmostEqual(phi[12, 18, 10], -.5)
                 self.assertAlmostEqual(phi[-1, 12, 10], .5 if extended else 0.)
                 self.assertAlmostEqual(phi[12, -1, 10], -.5 if extended else 0.)
+                self.assertEqual(h.attrs["dfill"], 4)
                 self.assertEqual(h.attrs["extend_to_boundary"], extended)
                 if extended:
                     self.assertEqual(abs(h["fields/ex_vpm_per_v"][:][[0,-1],:,:]).max(), 0.)
