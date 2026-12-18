@@ -38,7 +38,10 @@ points per cell. The schedule is a starting design for optimization.
 
 This example has 127 regular cells and 132 design records including the exit.
 The `nfsp` schedule uses `ms_cells_after_rm`, `mb_cells`, `mba_cells`,
-`B_peak` and `B_acc`. The alternative `fsp` schedule uses SH, GB and ACC
+`B_peak` and `B_acc`. Three optional keys set intermediate targets:
+`phi_ms_deg` (default −88°) ends MS, and `m_mb` (1.25) and `phi_mb_deg` (−45°)
+end MB. Omitting them keeps these values and the cached designs.
+The alternative `fsp` schedule uses SH, GB and ACC
 with `sh_cells`, `gb_cells` and the RM focusing strength. Check the resulting
 `sections.json` and `rfq_sections.png` whenever you change the schedule.
 

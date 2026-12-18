@@ -33,22 +33,30 @@ def aperture_for_B(B, m, k, config, coefficients):
     return (lo+hi)/2
 
 
+# Optional section keys and the values used when a case omits them.
+SCHEDULE_DEFAULTS = {
+    'B_rm': 8., 'B_peak': 12., 'B_acc': 10., 'phi_acc_deg': -30.,
+    'm_sh': 1.08, 'm_acc': 1.8,
+    'phi_ms_deg': -88., 'm_mb': 1.25, 'phi_mb_deg': -45.,
+}
+
+
 def stage_schedule(config):
-    s = config['sections']
-    b_rm = float(s.get('B_rm', 8.))
-    b_peak = float(s.get('B_peak', 12.))
-    b_acc = float(s.get('B_acc', 10.))
-    phi_acc = float(s.get('phi_acc_deg', -30.))
-    m_sh = float(s.get('m_sh', 1.08))
-    m_acc = float(s.get('m_acc', 1.8))
+    s = dict(SCHEDULE_DEFAULTS, **config['sections'])
+    b_rm = float(s['B_rm'])
+    b_peak = float(s['B_peak'])
+    b_acc = float(s['B_acc'])
+    phi_acc = float(s['phi_acc_deg'])
+    m_sh = float(s['m_sh'])
+    m_acc = float(s['m_acc'])
     scheme = s.get('scheme', 'fsp').lower()
     if scheme == 'fsp':
         return [('SH', int(s.get('sh_cells', 20)), (b_rm, m_sh, -85.)),
                 ('GB', int(s.get('gb_cells', 60)), (b_rm, m_acc, phi_acc)),
                 ('ACC', None, (b_rm, m_acc, phi_acc))]
     if scheme == 'nfsp':
-        return [('MS', int(s.get('ms_cells_after_rm', 20)), (b_peak, m_sh, -88.)),
-                ('MB', int(s.get('mb_cells', 50)), (b_peak, 1.25, -45.)),
+        return [('MS', int(s.get('ms_cells_after_rm', 20)), (b_peak, m_sh, float(s['phi_ms_deg']))),
+                ('MB', int(s.get('mb_cells', 50)), (b_peak, float(s['m_mb']), float(s['phi_mb_deg']))),
                 ('MBA', int(s.get('mba_cells', 25)), (b_acc, m_acc, phi_acc)),
                 ('MA', None, (b_acc, m_acc, phi_acc))]
     raise ValueError('sections.scheme must be fsp or nfsp')

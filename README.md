@@ -1,6 +1,6 @@
 # RFQ simulation with TRANSOPTR and WARP
 
-[Español](README.es.md) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Physics](docs/PHYSICS.md) · [Data formats](docs/DATA_CONTRACTS.md) · [Validation](docs/VALIDATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+[Español](README.es.md) · [Installation](docs/INSTALLATION.md) · [Optimization](docs/OPTIMIZATION.md) · [Configuration](docs/CONFIGURATION.md) · [Physics](docs/PHYSICS.md) · [Data formats](docs/DATA_CONTRACTS.md) · [Validation](docs/VALIDATION.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 Design a radio-frequency quadrupole (RFQ), build four vane electrodes, solve for their
 electric field, and track a continuous proton beam through the RFQ. The main example,
@@ -16,6 +16,7 @@ different beam descriptions, explained in the [design guide](rfq_transop_design/
 | Generate and verify a MIRFQ1 design | Python and compiled TRANSOPTR | `python run_rfq.py mirfq1.yaml --design` |
 | [Study stability, separatrices and on-axis acceptance](docs/STABILITY.md) | TRANSOPTR and optional cached WARP fields | `python run_rfq.py mirfq1.yaml --stability` |
 | Run the full MIRFQ1 study | Python, TRANSOPTR and accelerator WARP | `python run_rfq.py mirfq1.yaml` |
+| [Optimize the design with a genetic algorithm](docs/OPTIMIZATION.md) | TRANSOPTR and accelerator WARP | `python run_rfq.py mirfq1.yaml --optimize mirfq1_ga.yaml` |
 | Reprocess an existing numbered run | Python and local tracking results | `python run_rfq.py mirfq1.yaml --analysis --run 1` |
 
 The quick ISAC2 example builds an analytical field from a supplied table. It skips

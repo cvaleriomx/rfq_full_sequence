@@ -33,6 +33,7 @@ YAML se resuelven desde la raíz. Usa un proceso independiente por etapa WARP.
 | `python run_rfq.py mirfq1.yaml --tracking` | Nueva corrida CW en WARP con el mapa existente |
 | `python run_rfq.py mirfq1.yaml --analysis` | Análisis de la última corrida terminada |
 | `python run_rfq.py mirfq1.yaml --analysis --run 2` | Reprocesar run_002 con la configuración guardada |
+| `python run_rfq.py mirfq1.yaml --optimize mirfq1_ga.yaml` | Algoritmo genético NSGA-II sobre el diseño; verifica con WARP y hace tracking de los mejores ([guía](docs/OPTIMIZATION.md)) |
 
 Sin opciones se preparan las etapas faltantes, se lanza un nuevo tracking y se
 analiza. Con una opción se requiere que las etapas previas estén disponibles.

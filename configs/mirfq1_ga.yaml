@@ -1,0 +1,66 @@
+# NSGA-II search over the MIRFQ1 design.
+# Run: python run_rfq.py mirfq1.yaml --optimize mirfq1_ga.yaml
+# See docs/OPTIMIZATION.md for the objectives, constraints and outputs.
+
+seed: 2026
+population: 24        # even; 24 × 15 = 360 TRANSOPTR designs
+generations: 15       # the first generation includes the baseline design
+workers: 8            # simultaneous TRANSOPTR designs (one core each)
+
+crossover: {probability: 0.9, eta: 15}
+mutation: {eta: 20}   # probability defaults to one gene per genome
+
+# [min, max], or {scale: [low, high]} relative to the base case value.
+# Integer bounds make an integer gene. The base case value must lie inside
+# each range. Keys absent from the case use the code defaults.
+genes:
+  rf.vane_voltage_kv: {scale: [0.8, 1.5]}  # at most 50 % above the case voltage
+
+  sections.rm_cells: [3, 8]
+  sections.rm_entrance_aperture_cm: [0.9, 1.5]
+  sections.B_rm: [5.0, 11.0]
+  sections.ms_cells_after_rm: [8, 40]
+  sections.phi_ms_deg: [-90.0, -80.0]
+  sections.m_sh: [1.02, 1.20]
+  sections.B_peak: [8.0, 15.0]
+  sections.mb_cells: [20, 90]
+  sections.m_mb: [1.10, 1.60]
+  sections.phi_mb_deg: [-60.0, -35.0]
+  sections.mba_cells: [10, 50]
+  sections.B_acc: [6.0, 13.0]
+  sections.m_acc: [1.5, 2.2]
+  sections.phi_acc_deg: [-40.0, -20.0]
+
+# On-axis CW scan through the Warp field: the capture objective.
+objective:
+  phase_samples: 360
+  energy_samples: 3
+  energy_half_range_ev: 1500
+
+constraints:
+  max_occupancy: 1.0       # TRANSOPTR envelope / aperture
+  max_kilpatrick: 1.8      # peak surface field / Kilpatrick field; null disables
+  field_enhancement: 1.36  # kappa in E_s = kappa V / a_min
+  max_length_m: null
+
+# Warp field solved for every feasible design. 48 × 48 × 4640 takes about
+# 45 s and is within one point of the finest on-axis result for MIRFQ1.
+search_field:
+  mesh: [48, 48, 4640]
+  workers: 3           # simultaneous Warp solutions; each needs memory
+
+# Full tracking of the best Warp captures on the final Pareto front.
+promotion:
+  count: 3             # 0 stops after the search
+  workers: 4
+  include_baseline: true   # track the baseline under the same settings
+
+# Merged into the base case for every candidate and the baseline. These
+# tracking settings match runs 018–022: 96 × 96 × 4640 field, 3000 macroparticles.
+candidate_overrides:
+  external_field:
+    mesh: [96, 96, 4640]
+  tracking:
+    particles_per_step: 2
+    steps_per_period: 300
+    injection_periods: 5

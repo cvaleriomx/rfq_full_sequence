@@ -119,6 +119,32 @@ def stability_maps(field, compare_meshes):
     return {"warp_"+"x".join(map(str,k)):choices[k] for k in sorted(choices)}
 
 
+def plan(root, case):
+    """Return the cached design, geometry and field stages and the tracking inputs.
+
+    Each stage is (name, folder, inputs, product). Folder names hash the inputs,
+    so identical settings reuse earlier results.
+    """
+    base = root / "outputs" / case["project"]["name"]
+    d, g, f, t = parameters(case, root)
+    template = Path(d["transoptr"]["template_data"])
+    hashes = [sha256(template.read_bytes()).hexdigest()]
+    if d["transoptr"].get("rfq_source_override"):
+        hashes.append(sha256(Path(d["transoptr"]["rfq_source_override"]).read_bytes()).hexdigest())
+    design = base / "design" / key(d, *hashes)
+    profiles = design / "vane_geometry.csv"
+    geometry = base / "geometry" / key(design.name, g)
+    field = base / "fields" / g["geometry_method"] / key(geometry.name, f)
+    manifest = geometry / "vanes_manifest.json"
+    stages = [
+        ("design", design, d, profiles),
+        ("geometry", geometry, dict(g, profiles=str(profiles)), manifest),
+        ("field", field, dict(g, **f, profiles=str(profiles), geometry_dir=str(geometry)),
+         field / "fieldmap.h5"),
+    ]
+    return stages, t
+
+
 def workflow(root, path, stage=None, number=None):
     case = load_case(path)
     base = root / "outputs" / case["project"]["name"]
@@ -132,22 +158,9 @@ def workflow(root, path, stage=None, number=None):
             raise ValueError(f"No completed run in {runs}")
         run = choices[-1]
     else:
-        d, g, f, t = parameters(case, root)
-        template = Path(d["transoptr"]["template_data"])
-        hashes = [sha256(template.read_bytes()).hexdigest()]
-        if d["transoptr"].get("rfq_source_override"):
-            hashes.append(sha256(Path(d["transoptr"]["rfq_source_override"]).read_bytes()).hexdigest())
-        design = base / "design" / key(d, *hashes)
-        profiles = design / "vane_geometry.csv"
-        geometry = base / "geometry" / key(design.name, g)
-        field = base / "fields" / g["geometry_method"] / key(geometry.name, f)
-        manifest = geometry / "vanes_manifest.json"
-        stages = [
-            ("design", design, d, profiles),
-            ("geometry", geometry, dict(g, profiles=str(profiles)), manifest),
-            ("field", field, dict(g, **f, profiles=str(profiles), geometry_dir=str(geometry)),
-             field / "fieldmap.h5"),
-        ]
+        stages, t = plan(root, case)
+        design, field = stages[0][1], stages[2][1]
+        manifest = stages[1][3]
         for name, folder, inputs, product in stages:
             if completed(folder) and product.exists():
                 print(f"{name} ✓ {folder}", flush=True)
@@ -206,11 +219,20 @@ def main(root):
     for stage in STAGES:
         group.add_argument("--"+stage, dest="stage", action="store_const", const=stage)
     parser.add_argument("--run", type=int, help="Run number for --analysis (default latest completed)")
+    parser.add_argument("--optimize", type=Path, metavar="GA_YAML",
+                        help="Evolve the design with NSGA-II and track the best candidates")
     args = parser.parse_args()
     if args.run is not None and args.stage != "analysis":
         parser.error("--run requires --analysis")
+    if args.optimize is not None and args.stage is not None:
+        parser.error("--optimize runs its own stages; omit the stage flag")
     path = args.case if args.case.exists() else root / "configs" / args.case
     try:
+        if args.optimize is not None:
+            from .optimization.genetic import optimize
+            ga = args.optimize if args.optimize.exists() else root / "configs" / args.optimize
+            print(optimize(root, path.resolve(), ga.resolve()))
+            return
         print(workflow(root, path.resolve(), args.stage, args.run))
     except (OSError, ValueError, RuntimeError, KeyError, yaml.YAMLError) as exc:
         parser.error(str(exc))
