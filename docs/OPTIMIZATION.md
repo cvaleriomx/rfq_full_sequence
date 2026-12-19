@@ -121,7 +121,10 @@ python run_rfq.py outputs/MIRFQ1/optimization/run_001/candidates/rank_01_id57.ya
 ```
 
 Repeating a search with the same seed reuses every finished design and field,
-so an interrupted search restarts quickly. The optimizer moves the exit plane
+so an interrupted search restarts quickly. Each design the search runs keeps
+only its last `iterations/cell_*` folder; the earlier TRANSOPTR cell runs hold
+over 90% of a design folder and nothing reads them afterwards. The design folder names hash absolute paths, so the cache
+is lost if the repository moves. The optimizer moves the exit plane
 in each candidate file to that design's length. A design left marked `running` by a killed
 process is reported as failed. Delete that folder before repeating the search.
 

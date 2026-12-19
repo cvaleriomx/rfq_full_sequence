@@ -18,6 +18,7 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from time import monotonic
@@ -229,6 +230,16 @@ def warp_capture(root, case, settings, tolerance):
                                                    settings["objective"], tolerance, axial))
 
 
+def prune_iterations(design):
+    """Keep only the last TRANSOPTR cell run of a finished design.
+
+    The design reads that cell while it runs; nothing reads the earlier cells
+    afterwards, and they hold over 90% of the folder.
+    """
+    for cell in sorted((design/"iterations").glob("cell_*"))[:-1]:
+        shutil.rmtree(cell)
+
+
 def short(exc):
     return (str(exc).splitlines() or [type(exc).__name__])[0][:300]
 
@@ -243,6 +254,7 @@ def evaluate(root, case, field_case, settings, tolerance, gate):
     try:
         if not (completed(folder) and product.exists()):
             launch(root, "design", folder, inputs, case)
+            prune_iterations(folder)
         record = dict(design=folder.name, **design_metrics(folder, settings, tolerance))
     except Exception as exc:  # any failure makes the candidate infeasible
         return dict(design=folder.name, status="failed", error=short(exc))
