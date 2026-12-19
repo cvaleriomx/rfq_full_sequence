@@ -51,6 +51,7 @@ DEFAULTS = dict(
     search_field=dict(mesh=[48, 48, 4640], workers=3),
     promotion=dict(count=3, workers=4, include_baseline=True),
     candidate_overrides={},
+    cleanup=dict(off_front=True),
 )
 
 
@@ -238,6 +239,36 @@ def prune_iterations(design):
     """
     for cell in sorted((design/"iterations").glob("cell_*"))[:-1]:
         shutil.rmtree(cell)
+
+
+def clear_off_front(base, records, keep):
+    """Delete the Warp maps and vanes of the designs off the final front.
+
+    Their metrics stay in evaluations.csv and their field folders keep the small
+    files. A later run that needs a deleted map or geometry recomputes it.
+    """
+    def field(record):
+        name = record.get("field")
+        return next(base.glob(f"fields/*/{name}"), None) if isinstance(name, str) else None
+
+    def geometry(folder):
+        return Path(json.loads((folder/"inputs.json").read_text())["geometry_dir"])
+
+    kept = {field(r) for r in keep} - {None}
+    drop = {field(r) for r in records} - {None} - kept
+    freed = maps = vanes = 0
+    for folder in drop:
+        path = folder/"fieldmap.h5"
+        if path.exists():
+            freed += path.stat().st_size
+            path.unlink()
+            maps += 1
+    for folder in {geometry(f) for f in drop} - {geometry(f) for f in kept}:
+        if folder.exists():
+            freed += sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+            shutil.rmtree(folder)
+            vanes += 1
+    return dict(fieldmaps=maps, geometries=vanes, freed_gb=round(freed/1e9, 2))
 
 
 def short(exc):
@@ -488,6 +519,10 @@ def optimize(root, case_path, settings_path):
                 "label", "length_m", "capture_two_term_pct", "capture_warp_axis_pct",
                 "track_status", "capture_pct", "transmission_pct", "run") if c in tracked]].to_dict("records")
         plot(out, search.records, front)
+        if settings["cleanup"]["off_front"]:
+            summary["cleanup"] = clear_off_front(out.parent.parent, search.records,
+                                                 front.to_dict("records")+[search.records[0]])
+            print(f"Cleanup: {summary['cleanup']}", flush=True)
         save(out/"summary.json", summary)
         info["status"] = "complete"
     finally:

@@ -10,7 +10,8 @@ import yaml
 from rfq_pipeline.case import load_case
 from rfq_pipeline.optimization import nsga2
 from rfq_pipeline.optimization.genetic import (
-    FAILED, Genes, Search, choose, fit_planes, kilpatrick_mv_per_m, load_settings, merge, violation)
+    FAILED, Genes, Search, choose, clear_off_front, fit_planes, kilpatrick_mv_per_m, load_settings,
+    merge, violation)
 from rfq_pipeline.workflow import plan
 from rfq_transop_design.design_rfq import default_config
 from rfq_transop_design.sections import stage_schedule
@@ -210,6 +211,42 @@ class SearchTests(unittest.TestCase):
         top = front.sort_values("capture_warp_axis_pct").iloc[-1].to_dict()
         again = choose(front, top, dict(count=1, include_baseline=True))
         self.assertEqual(len(again), 1)  # a baseline already ranked first is tracked once
+
+
+class CleanupTests(unittest.TestCase):
+    def test_deletes_only_off_front_maps_and_vanes(self):
+        import json
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+
+            def make(field, geometry):
+                g = base/"geometry"/geometry
+                g.mkdir(parents=True, exist_ok=True)
+                (g/"x_plus.stl").write_bytes(b"0"*100)
+                f = base/"fields"/"triangles"/field
+                f.mkdir(parents=True)
+                (f/"inputs.json").write_text(json.dumps({"geometry_dir": str(g)}))
+                (f/"fieldmap.h5").write_bytes(b"0"*1000)
+                (f/"warp_dc_axis.csv").write_text("z,ez\n")
+
+            make("front", "g_front")
+            make("base", "g_base")
+            make("off", "g_off")
+            make("off_shared", "g_front")  # vanes shared with a kept design stay
+            records = [dict(field="base"), dict(field="front"), dict(field="off"),
+                       dict(field="off_shared"), dict(status="failed"), dict(field=float("nan"))]
+            result = clear_off_front(base, records, [dict(field="front"), records[0]])
+            fields = base/"fields"/"triangles"
+            self.assertEqual(result["fieldmaps"], 2)
+            self.assertEqual(result["geometries"], 1)
+            self.assertTrue((fields/"front"/"fieldmap.h5").exists())
+            self.assertTrue((fields/"base"/"fieldmap.h5").exists())
+            self.assertFalse((fields/"off"/"fieldmap.h5").exists())
+            self.assertFalse((fields/"off_shared"/"fieldmap.h5").exists())
+            self.assertTrue((fields/"off"/"warp_dc_axis.csv").exists())
+            self.assertFalse((base/"geometry"/"g_off").exists())
+            self.assertTrue((base/"geometry"/"g_front").exists())
+            self.assertTrue((base/"geometry"/"g_base").exists())
 
 
 if __name__ == "__main__":

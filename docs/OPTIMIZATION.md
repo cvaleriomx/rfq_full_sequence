@@ -111,7 +111,7 @@ Each search creates `outputs/<project>/optimization/run_NNN/`:
 | `candidates/*.yaml` | Complete case files for the tracked designs |
 | `tracking.csv`, `tracking/*.log` | Tracked runs, exit transmission and capture |
 | `pareto.png` | Search front with the baseline, and two-term against Warp capture |
-| `summary.json` | Counts, baseline metrics and tracked results |
+| `summary.json` | Counts, baseline metrics, tracked results and what the cleanup deleted |
 
 Designs, geometries, fields and runs go to the usual hashed folders. To track
 a design again, or with other settings, pass its case file to the launcher:
@@ -131,6 +131,11 @@ process is reported as failed. Delete that folder before repeating the search.
 ## Practical notes
 
 - Set `promotion.count: 0` to stop after the search.
+- After tracking, `cleanup.off_front: true` deletes the `fieldmap.h5` and the
+  geometry folder of every design off the final front. Fields and vanes are
+  about 90% of a search's disk use. The front and the baseline keep theirs, and
+  a later run recomputes a deleted map or geometry when it needs it. Set
+  `cleanup.off_front: false` to keep everything.
 - `workers` sets the simultaneous TRANSOPTR designs. `search_field.workers` limits
   simultaneous Warp solutions, which need the most memory.
   `promotion.workers` sets the simultaneous tracking runs.

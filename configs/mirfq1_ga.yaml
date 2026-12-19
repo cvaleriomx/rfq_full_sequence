@@ -55,6 +55,12 @@ promotion:
   workers: 4
   include_baseline: true   # track the baseline under the same settings
 
+# After tracking, delete the Warp field map and vanes of every design off the
+# final Pareto front (about 225 MB each). The baseline keeps its own. Metrics stay
+# in evaluations.csv; a later run recomputes a deleted map when it needs it.
+cleanup:
+  off_front: true
+
 # Merged into the base case for every candidate and the baseline. These
 # tracking settings match runs 018–022: 96 × 96 × 4640 field, 3000 macroparticles.
 candidate_overrides:
