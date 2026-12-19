@@ -43,7 +43,7 @@ baseline scored lowest with the two-term field and highest with Warp:
 | Candidate 5 | 74.4 % | 27.5 % | 2.24 m |
 
 The candidates had larger apertures than the baseline, but the same 2 mm tip
-radius. The triangulated vanes then depart further from the ideal field. The
+radius. The 3D vane field then departs further from the two-term field. The
 two-term capture is still recorded, and the right panel of `pareto.png`
 compares the two models across the search.
 
@@ -141,8 +141,10 @@ process is reported as failed. Delete that folder before repeating the search.
   `promotion.workers` sets the simultaneous tracking runs.
 - To track any design from `evaluations.csv`, copy a candidate file and set its genes.
   Move the last entry of `diagnostics.planes_m` to just past that design's length.
-- The base case uses triangulated vanes. Runs 018–020 with native vanes captured
-  73–79 % against 43.4 % for triangles on the same mesh. Check which method you
-  trust before you compare designs.
+- The base case uses triangulated vanes. Native vanes give the same result at
+  the same tip radius: tracking without space charge captured 98.2 % with both
+  methods for id355 of `run_002`, and 43.4 % (triangles) against 42.9 % (native)
+  for the baseline. Runs 018–020 captured 73–79 % with native vanes because they
+  used a 3.25–4 mm tip radius instead of 2 mm, not because of the method.
 - The search ranks reference designs at zero current. Check the chosen design with
   `--stability` and with space charge before adopting it.
