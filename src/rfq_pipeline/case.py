@@ -75,12 +75,23 @@ def parameters(case, root):
         raise ValueError(f"space_charge.vanes must be {' or '.join(allowed[solver])} with solver {solver}")
     if solver == "rz" and sc_bc["transverse"] != "dirichlet":
         raise ValueError("The rz self-field solver requires a grounded outer wall")
+    scraper_mesh = sc.get("scraper_mesh")
+    if scraper_mesh is not None:
+        if solver != "rz":
+            raise ValueError("space_charge.scraper_mesh applies only with solver rz")
+        if (len(scraper_mesh) != 2 or any(isinstance(n, bool) or not isinstance(n, int) or n < 4
+                                          for n in scraper_mesh)):
+            raise ValueError("space_charge.scraper_mesh must be two integers of at least 4")
+    if case["tracking"].get("scraper", "vanes") not in ("vanes", "mean_profile"):
+        raise ValueError("tracking.scraper must be vanes or mean_profile")
     tracking = dict(case["tracking"])
     if sc_bc != SC_DEFAULTS:
         tracking["boundaries"] = sc_bc
     # Omit the 3D default so existing tracking inputs stay unchanged.
     if solver != "3d":
         tracking["space_charge_solver"] = solver
+    if scraper_mesh is not None:
+        tracking["scraper_mesh"] = list(scraper_mesh)
     spread = float(beam.pop("energy_sigma_ev", 0))
     if spread != 0:
         tracking["energy_sigma_ev"] = spread

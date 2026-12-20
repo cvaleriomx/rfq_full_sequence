@@ -93,8 +93,13 @@ the transport solver without internal grounded vanes.
 
 With `space_charge.solver: rz`, the self-field comes from WARP's axisymmetric
 multigrid solver, as in ring-of-charge codes. Particles, the RF map and the
-vane scraper remain 3D. The radial mesh keeps the transverse spacing of the 3D
-grid and ends at a grounded wall at the largest radius inside the field domain.
+vane scraper remain 3D. The radial spacing equals the transverse spacing that
+`space_charge.mesh` would give on the field domain. The radial grid ends at a
+grounded wall at the largest radius inside that domain. Particles beyond that
+radius, in the corners of the square domain between the vanes, are lost: their
+charge falls outside the radial grid and would corrupt the solve. The 3D transport grid,
+which serves only the scraper, keeps `space_charge.scraper_mesh` transversely.
+Refining the radial grid therefore does not grow the 3D arrays WARP allocates.
 With `vanes: mean_profile`, a grounded surface of revolution follows the mean
 distance of the four vane tips from the axis at each z. The x and y vanes are
 modulated in antiphase, so the mean removes the cell-to-cell ripple of a single

@@ -1,5 +1,6 @@
 """Axisymmetric self-field option: configuration, mean vane profile and a short run."""
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -45,6 +46,28 @@ class RZConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "3d or rz"):
             parameters(self.case, ROOT)
 
+    def test_scraper_choice(self):
+        self.assertNotIn("scraper", parameters(self.case, ROOT)[3])
+        self.case["tracking"]["scraper"] = "mean_profile"
+        self.assertEqual(parameters(self.case, ROOT)[3]["scraper"], "mean_profile")
+        self.case["tracking"]["scraper"] = "cylinder"
+        with self.assertRaisesRegex(ValueError, "vanes or mean_profile"):
+            parameters(self.case, ROOT)
+
+    def test_scraper_mesh(self):
+        sc = self.case["space_charge"]
+        sc["solver"], sc["vanes"] = "rz", "mean_profile"
+        self.assertNotIn("scraper_mesh", parameters(self.case, ROOT)[3])
+        sc["scraper_mesh"] = [48, 48]
+        self.assertEqual(parameters(self.case, ROOT)[3]["scraper_mesh"], [48, 48])
+        for bad in ([48], [48, 2], [48, 48.]):
+            sc["scraper_mesh"] = bad
+            with self.assertRaisesRegex(ValueError, "two integers"):
+                parameters(self.case, ROOT)
+        sc["solver"], sc["vanes"], sc["scraper_mesh"] = "3d", "native", [48, 48]
+        with self.assertRaisesRegex(ValueError, "only with solver rz"):
+            parameters(self.case, ROOT)
+
     def test_plan_checks(self):
         with tempfile.TemporaryDirectory() as tmp:
             field = Path(tmp)/"empty.h5"
@@ -78,7 +101,7 @@ class RZTrackingTests(unittest.TestCase):
                          planes_m=[.002, .008], injection_z_m=0., beam_radius_m=.0002,
                          beam_current_a=.001, transverse_velocity_sigma_mps=0.,
                          kinetic_energy_ev=30000., intervane_voltage_v=200.,
-                         solver_nx=24, solver_ny=24, solver_nz=32)
+                         solver_nx=48, solver_ny=48, solver_nz=32)
 
             def run(code):
                 subprocess.run([sys.executable, "-c", code], cwd=root, check=True,
@@ -91,12 +114,31 @@ class RZTrackingTests(unittest.TestCase):
             z, radius = mean_vane_profile(root/"vanes_manifest.json")
             # x and y tips alternate between 3.0 and 3.5 mm: the mean stays at 3.25 mm.
             np.testing.assert_allclose(radius, 3.25e-3, rtol=1e-9)
+            # The mean profile scraper removes particles beyond 3.25 mm, in any direction.
+            run("import numpy as np, warp as wp\n"
+                "from rfq_pipeline.space_charge import mean_profile_scraper\n"
+                "wp.top.lprntpara=False; wp.top.lpsplots=False\n"
+                "beam=wp.Species(type=wp.Proton,name='p'); beam.ekin=30000.; wp.derivqty()\n"
+                "wp.top.dt=1e-11; wp.top.fstype=-1\n"
+                "wp.w3d.nx=wp.w3d.ny=24; wp.w3d.nz=32\n"
+                "wp.w3d.xmmin,wp.w3d.xmmax,wp.w3d.ymmin,wp.w3d.ymmax=-.01,.01,-.01,.01\n"
+                "wp.w3d.zmmin,wp.w3d.zmmax=-.002,.012\n"
+                "wp.package('w3d'); wp.generate()\n"
+                "wp.ParticleScraper([mean_profile_scraper(wp,'vanes_manifest.json')])\n"
+                "r=np.array([3.0e-3,3.0e-3,3.5e-3,3.5e-3]); a=np.array([0.,np.pi/4,0.,np.pi/4])\n"
+                "beam.addparticles(x=r*np.cos(a),y=r*np.sin(a),z=.005,vx=0.,vy=0.,vz=1e3,lallindomain=True)\n"
+                "wp.step(1)\n"
+                "np.save('kept.npy',np.hypot(beam.getx(),beam.gety()))")
+            np.testing.assert_allclose(np.load(root/"kept.npy"), [3e-3, 3e-3])
             run("from rfq_pipeline.tracking import run_warp_tracking\n"
                 f"s=run_warp_tracking('fieldmap.h5','final.npz',{track!r})\n"
                 "import numpy as np, warp as wp\n"
                 "phi=wp.getregisteredsolver().getphi()\n"
-                "assert s['space_charge_solver']=='rz' and s['vane_scraper_installed']\n"
+                "assert s['space_charge_solver']=='rz' and s['vane_scraper_installed'] and s['scraper']=='vanes'\n"
                 "assert s['empty_sc_peak_v']==0 and s['last_sc_residual_v']<=1e-4\n"
+                # The scraper grid keeps its default; only the RZ grid follows solver_nx.
+                "assert s['transport_mesh']==[32,32,32] and (wp.w3d.nx,wp.w3d.ny)==(32,32)\n"
+                "assert phi.shape[0]==25\n"
                 "np.save('self.npy',phi)")
             phi = np.load(root/"self.npy")
             self.assertEqual(phi.ndim, 2)                 # (r, z)
@@ -106,6 +148,70 @@ class RZTrackingTests(unittest.TestCase):
             outside = int(np.ceil(3.25e-3/dr)) + 1
             self.assertLess(abs(phi[outside:, 5:-5]).max(), 1e-9)
 
+    def test_piecewise_surface_matches_single(self):
+        # The same charge between a rippled grounded surface, built as one piece
+        # or as single-segment pieces, must give the same potential.
+        code = """
+import os, numpy as np, warp as wp
+from rfq_pipeline.space_charge import revolution_surface
+wp.top.lprntpara = False; wp.top.lpsplots = False
+beam = wp.Species(type=wp.Proton, name='p'); beam.ekin = 30000.; wp.derivqty()
+wp.top.npmax = 20000; wp.top.dt = 1e-10; wp.top.fstype = 7
+wp.w3d.nx = wp.w3d.ny = 8; wp.w3d.nz = 80
+wp.w3d.xmmin, wp.w3d.xmmax, wp.w3d.ymmin, wp.w3d.ymmax = -.01, .01, -.01, .01
+wp.w3d.zmmin, wp.w3d.zmmax = -.002, .022
+z = np.linspace(0., .02, 41); r = 3e-3 + 1e-3*np.sin(z*600.)
+s = wp.MultiGridRZ(nx=20, ny=0, nz=80, xmmin=0., xmmax=.01, ymmin=0., ymmax=0.,
+                   zmmin=-.002, zmmax=.022, mgtol=1e-10, mgmaxiters=500)
+wp.registersolver(s)
+s.installconductor(revolution_surface(wp, z, r, .01, points=int(os.environ['POINTS'])))
+wp.package('w3d'); wp.generate()
+rng = np.random.default_rng(1); n = 20000
+rr = 1.5e-3*np.sqrt(rng.random(n)); th = 2*np.pi*rng.random(n)
+beam.addparticles(x=rr*np.cos(th), y=rr*np.sin(th), z=rng.uniform(.002, .018, n),
+                  vx=0., vy=0., vz=2.4e6, lallindomain=True)
+wp.top.pgroup.sw[0] = 1e4; wp.loadrho(); wp.fieldsolve()
+np.save('phi.npy', np.array(s.getphi()))
+"""
+        phis = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for points in (1000, 1):
+                # Warp parses sys.argv on import, so the piece size goes in the environment.
+                subprocess.run([sys.executable, "-c", code], cwd=tmp, check=True, timeout=90,
+                               stdout=subprocess.DEVNULL, env={**os.environ, "POINTS": str(points)})
+                phis.append(np.load(Path(tmp)/"phi.npy"))
+        self.assertGreater(abs(phis[0]).max(), 1.)
+        np.testing.assert_allclose(phis[1], phis[0], rtol=0, atol=1e-10*abs(phis[0]).max())
+
+    def test_particles_outside_rz_circle_are_removed(self):
+        # Particles in the corners of the square grid, outside the RZ circle,
+        # must be lost instead of corrupting the solve.
+        code = """
+import numpy as np, warp as wp
+from rfq_pipeline.space_charge import rz_solver
+wp.top.lprntpara = False; wp.top.lpsplots = False
+beam = wp.Species(type=wp.Proton, name='p'); beam.ekin = 30000.; wp.derivqty()
+wp.top.npmax = 20000; wp.top.dt = 1e-10; wp.top.fstype = 7
+wp.w3d.nx = wp.w3d.ny = 8; wp.w3d.nz = 80
+wp.w3d.xmmin, wp.w3d.xmmax, wp.w3d.ymmin, wp.w3d.ymmax = -.01, .01, -.01, .01
+wp.w3d.zmmin, wp.w3d.zmmax = -.002, .022
+axis = np.linspace(-.01, .01, 9)
+s = rz_solver(wp, dict(solver_nx=40, solver_nz=80), axis, axis, np.linspace(-.002, .022, 81))
+wp.package('w3d'); wp.generate()
+rng = np.random.default_rng(1); n = 20000
+rr = 1.5e-3*np.sqrt(rng.random(n)); th = 2*np.pi*rng.random(n)
+x, y = rr*np.cos(th), rr*np.sin(th)
+x[:5] = y[:5] = .0099                  # r = 14 mm, inside the square grid
+beam.addparticles(x=x, y=y, z=rng.uniform(.002, .018, n), vx=0., vy=0., vz=2.4e6, lallindomain=True)
+wp.top.pgroup.sw[0] = 1e4; wp.step(1)
+np.save('out.npy', [beam.getn(), abs(np.array(s.getphi())).max()])
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([sys.executable, "-c", code], cwd=tmp, check=True, timeout=90,
+                           stdout=subprocess.DEVNULL)
+            count, peak = np.load(Path(tmp)/"out.npy")
+        self.assertEqual(count, 19995)
+        self.assertTrue(1. < peak < 1e3)
 
 if __name__ == "__main__":
     unittest.main()

@@ -126,9 +126,18 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
         wp.top.ssnpid = wp.nextpid()
     wp.derivqty()
 
-    wp.w3d.nx = int(tracking.get("solver_nx", 32))
-    wp.w3d.ny = int(tracking.get("solver_ny", 32))
+    rz = plan["space_charge_solver"] == "rz"
+    # Warp allocates full 3D arrays on the transport grid. With the rz solver
+    # that grid only serves the vane scraper, so it keeps a fixed transverse
+    # size. The RZ grid is a separate MultiGridRZ (nr, ny=0, nz) built in
+    # space_charge.rz_solver; solver_nx sets its radial resolution.
+    if rz:
+        nx, ny = (int(n) for n in tracking.get("scraper_mesh", (32, 32)))
+    else:
+        nx, ny = int(tracking.get("solver_nx", 32)), int(tracking.get("solver_ny", 32))
+    wp.w3d.nx, wp.w3d.ny = nx, ny
     wp.w3d.nz = int(tracking.get("solver_nz", 64))
+    plan["transport_mesh"] = [nx, ny, int(wp.w3d.nz)]
     wp.w3d.xmmin, wp.w3d.xmmax = float(x_axis[0]), float(x_axis[-1])
     wp.w3d.ymmin, wp.w3d.ymmax = float(y_axis[0]), float(y_axis[-1])
     wp.w3d.zmmin, wp.w3d.zmmax = float(z_axis[0]), float(z_axis[-1])
@@ -139,7 +148,6 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     wp.top.fstype = 7 if bool(tracking.get("space_charge", False)) else -1
     wp.top.dt = plan["dt_s"]
     grounded = plan["space_charge_vanes"] == "native"
-    rz = plan["space_charge_solver"] == "rz"
     if grounded:
         from ..space_charge import grounded_solver
         solver = grounded_solver(wp, tracking)
@@ -159,9 +167,14 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
         wp.top.pgroup.sw[0] = plan["macro_weight"]
     scraper = None
     if tracking.get("geometry_manifest"):
-        from ..geometry.warp_vanes import load_scraper_conductors
-        conductors = load_scraper_conductors(
-            wp, tracking["geometry_manifest"], native=grounded or plan["rf_geometry"] == "native")
+        plan["scraper"] = tracking.get("scraper", "vanes")
+        if plan["scraper"] == "mean_profile":
+            from ..space_charge import mean_profile_scraper
+            conductors = [mean_profile_scraper(wp, tracking["geometry_manifest"])]
+        else:
+            from ..geometry.warp_vanes import load_scraper_conductors
+            conductors = load_scraper_conductors(
+                wp, tracking["geometry_manifest"], native=grounded or plan["rf_geometry"] == "native")
         scraper = wp.ParticleScraper(conductors, lsavecondid=True)
 
     times = np.arange(plan["steps"] + 2, dtype=float) * wp.top.dt
