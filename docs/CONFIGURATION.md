@@ -82,7 +82,8 @@ values above. Fully Neumann space charge requires grounded electrodes.
 | `tracking.injection_z_m` | 0 | Beginning of the injection slice in meters. |
 | `tracking.step_fraction_of_field_dz` | 0.1 | Spatial time-step constraint using the initial particle speed. |
 | `space_charge.enabled` | false | Enable the self-field calculation for a positive beam current. |
-| `space_charge.vanes` | native | Ground the four native vanes when enabled. Use `none` to omit internal conductors from the self-field calculation. |
+| `space_charge.vanes` | native | Ground the four native vanes when enabled. Use `none` to omit internal conductors from the self-field calculation. With `solver: rz`, use `none` or `mean_profile`. |
+| `space_charge.solver` | 3d | `3d` solves the self-field on the full transport grid. `rz` solves it on an axisymmetric r–z grid; particles, the RF map and the vane scraper stay 3D. |
 | `space_charge.mesh` | [32, 32, 4200] | WARP transport grid, also used for the self-field solve. |
 | `diagnostics.planes_m` | [0.001, 0.3, 1.0, 2.0, 2.401] | Distinct increasing crossing positions strictly inside the field domain. |
 | `diagnostics.capture_tolerance` | 0.05 | Fractional half-width around the target energy, equivalent to ±5%. |

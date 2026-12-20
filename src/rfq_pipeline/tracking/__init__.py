@@ -23,10 +23,17 @@ def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
     with h5py.File(field_path, "r") as h5:
         rf_geometry = h5.attrs.get("geometry_method", "triangles" if "geometry_manifest" in h5.attrs else "external")
         sc_geometry = tracking.get("space_charge_vanes", "none")
-        if sc_geometry not in ("none", "native"):
-            raise ValueError("space_charge_vanes must be native or none")
+        sc_solver = tracking.get("space_charge_solver", "3d")
+        allowed = {"3d": ("none", "native"), "rz": ("none", "mean_profile")}
+        if sc_solver not in allowed:
+            raise ValueError("space_charge_solver must be 3d or rz")
+        if sc_geometry not in allowed[sc_solver]:
+            raise ValueError(f"space_charge_vanes must be {' or '.join(allowed[sc_solver])} "
+                             f"with the {sc_solver} solver")
         if not tracking.get("space_charge", False):
-            sc_geometry = "none"
+            sc_geometry, sc_solver = "none", "3d"
+        if sc_geometry == "mean_profile" and not tracking.get("geometry_manifest"):
+            raise ValueError("The mean vane profile requires geometry_manifest")
         if sc_geometry == "native":
             if not tracking.get("geometry_manifest"):
                 raise ValueError("Grounded vanes require geometry_manifest")
@@ -70,6 +77,7 @@ def tracking_plan(field_path: str | Path, tracking: dict) -> dict:
         "mode": mode,
         "rf_geometry": rf_geometry,
         "space_charge_vanes": sc_geometry,
+        "space_charge_solver": sc_solver,
         **extra,
         "field_shape": list(field_shape),
         "field_bounds_m": {"x": [float(x[0]), float(x[-1])], "y": [float(y[0]), float(y[-1])], "z": [float(z[0]), float(z[-1])]},
@@ -131,15 +139,20 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     wp.top.fstype = 7 if bool(tracking.get("space_charge", False)) else -1
     wp.top.dt = plan["dt_s"]
     grounded = plan["space_charge_vanes"] == "native"
+    rz = plan["space_charge_solver"] == "rz"
     if grounded:
         from ..space_charge import grounded_solver
         solver = grounded_solver(wp, tracking)
+    elif rz:
+        # The transport grid stays 3D for the vane scraper; only the self-field is RZ.
+        from ..space_charge import rz_solver
+        solver = rz_solver(wp, tracking, x_axis, y_axis, z_axis)
     wp.package("w3d")
     wp.generate()
     wp.top.vbeamfrm = 0.0  # generate() may reset the window to the beam speed
-    if grounded:
+    if grounded or rz:
         plan["vane_bias_v"] = 0.0
-        plan["empty_sc_peak_v"] = float(np.max(np.abs(wp.getphi())))
+        plan["empty_sc_peak_v"] = float(np.max(np.abs(solver.getphi())))
         if not plan["empty_sc_peak_v"] < 1e-9:
             raise RuntimeError("Nonzero space charge field before injection")
     if cw:
@@ -206,9 +219,9 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     if cw:
         final["pid"] = protons.getssn()
     np.savez_compressed(output_path, **final)
-    if grounded:
+    if grounded or rz:
         plan["last_sc_residual_v"] = float(solver.mgerror)
-        plan["last_sc_peak_v"] = float(np.max(np.abs(wp.getphi())))
+        plan["last_sc_peak_v"] = float(np.max(np.abs(solver.getphi())))
     summary = dict(plan)
     summary["vane_scraper_installed"] = scraper is not None
     summary.update({"surviving_particles": int(len(final["x_m"])), "output": str(output_path)})

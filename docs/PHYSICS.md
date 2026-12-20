@@ -91,6 +91,19 @@ boundaries. Particles encounter absorbing domain boundaries. The lab frame
 stays fixed for continuous injection. With `vanes: none`, space charge uses
 the transport solver without internal grounded vanes.
 
+With `space_charge.solver: rz`, the self-field comes from WARP's axisymmetric
+multigrid solver, as in ring-of-charge codes. Particles, the RF map and the
+vane scraper remain 3D. The radial mesh keeps the transverse spacing of the 3D
+grid and ends at a grounded wall at the largest radius inside the field domain.
+With `vanes: mean_profile`, a grounded surface of revolution follows the mean
+distance of the four vane tips from the axis at each z. The x and y vanes are
+modulated in antiphase, so the mean removes the cell-to-cell ripple of a single
+vane while keeping the entrance flare and the section changes. The solver
+captures only the axisymmetric part of the image field. The gaps between the
+vanes make the true equivalent radius larger, so a full surface at the mean tip
+distance overestimates the image force. A self-field step costs about 10 ms on
+a 16 × 4200 mesh, against about 1 s for the 32 × 32 × 4200 3D solve.
+
 ## Continuous source and timing
 
 For proton kinetic energy $K$, the source uses

@@ -67,9 +67,20 @@ def parameters(case, root):
     if sc["enabled"] and sc["vanes"] == "none" and set(sc_bc.values()) == {"neumann"}:
         raise ValueError("Space charge with all-Neumann boundaries requires grounded vanes")
     nx, ny, nz = sc["mesh"]
+    solver = sc.get("solver", "3d")
+    allowed = {"3d": ("none", "native"), "rz": ("none", "mean_profile")}
+    if solver not in allowed:
+        raise ValueError("space_charge.solver must be 3d or rz")
+    if sc["vanes"] not in allowed[solver]:
+        raise ValueError(f"space_charge.vanes must be {' or '.join(allowed[solver])} with solver {solver}")
+    if solver == "rz" and sc_bc["transverse"] != "dirichlet":
+        raise ValueError("The rz self-field solver requires a grounded outer wall")
     tracking = dict(case["tracking"])
     if sc_bc != SC_DEFAULTS:
         tracking["boundaries"] = sc_bc
+    # Omit the 3D default so existing tracking inputs stay unchanged.
+    if solver != "3d":
+        tracking["space_charge_solver"] = solver
     spread = float(beam.pop("energy_sigma_ev", 0))
     if spread != 0:
         tracking["energy_sigma_ev"] = spread
