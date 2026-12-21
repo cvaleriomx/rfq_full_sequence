@@ -1,5 +1,6 @@
 """Axisymmetric self-field option: configuration, mean vane profile and a short run."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -52,6 +53,24 @@ class RZConfigTests(unittest.TestCase):
         self.assertEqual(parameters(self.case, ROOT)[3]["scraper"], "mean_profile")
         self.case["tracking"]["scraper"] = "cylinder"
         with self.assertRaisesRegex(ValueError, "vanes or mean_profile"):
+            parameters(self.case, ROOT)
+
+    def test_refinement(self):
+        sc = self.case["space_charge"]
+        sc["solver"], sc["vanes"] = "rz", "mean_profile"
+        plain = parameters(self.case, ROOT)[3]
+        self.assertNotIn("rz_refinement", plain)
+        sc["refinement"] = dict(radius_mm=5, factor=[2, 1])
+        refined = parameters(self.case, ROOT)[3]
+        self.assertEqual(refined.pop("rz_refinement"), dict(radius_m=5e-3, factor_r=2, factor_z=1))
+        self.assertEqual(refined, plain)              # nothing else changes
+        for bad in (dict(radius_mm=0), dict(radius_mm=5, factor=[1, 1]), dict(radius_mm=5, factor=[2.])):
+            sc["refinement"] = bad
+            with self.assertRaisesRegex(ValueError, "radius_mm"):
+                parameters(self.case, ROOT)
+        sc["refinement"] = dict(radius_mm=5)
+        sc["solver"], sc["vanes"] = "3d", "native"
+        with self.assertRaisesRegex(ValueError, "only with solver rz"):
             parameters(self.case, ROOT)
 
     def test_scraper_mesh(self):
@@ -116,7 +135,7 @@ class RZTrackingTests(unittest.TestCase):
             np.testing.assert_allclose(radius, 3.25e-3, rtol=1e-9)
             # The mean profile scraper removes particles beyond 3.25 mm, in any direction.
             run("import numpy as np, warp as wp\n"
-                "from rfq_pipeline.space_charge import mean_profile_scraper\n"
+                "from rfq_pipeline.space_charge import mean_profile_wall\n"
                 "wp.top.lprntpara=False; wp.top.lpsplots=False\n"
                 "beam=wp.Species(type=wp.Proton,name='p'); beam.ekin=30000.; wp.derivqty()\n"
                 "wp.top.dt=1e-11; wp.top.fstype=-1\n"
@@ -124,7 +143,10 @@ class RZTrackingTests(unittest.TestCase):
                 "wp.w3d.xmmin,wp.w3d.xmmax,wp.w3d.ymmin,wp.w3d.ymmax=-.01,.01,-.01,.01\n"
                 "wp.w3d.zmmin,wp.w3d.zmmax=-.002,.012\n"
                 "wp.package('w3d'); wp.generate()\n"
-                "wp.ParticleScraper([mean_profile_scraper(wp,'vanes_manifest.json')])\n"
+                "wall=mean_profile_wall(wp,'vanes_manifest.json')\n"
+                # Vanes span z = 0..10 mm: the wall covers the cells inside, LARGEPOS outside.
+                "c=wp.top.zzmin+(np.arange(wp.top.nzzarr+1)+.5)*wp.top.dzz\n"
+                "assert np.allclose(wall[(c>0)&(c<.01)],3.25e-3) and (wall[(c<0)|(c>.01)]>1).all()\n"
                 "r=np.array([3.0e-3,3.0e-3,3.5e-3,3.5e-3]); a=np.array([0.,np.pi/4,0.,np.pi/4])\n"
                 "beam.addparticles(x=r*np.cos(a),y=r*np.sin(a),z=.005,vx=0.,vy=0.,vz=1e3,lallindomain=True)\n"
                 "wp.step(1)\n"
@@ -140,6 +162,12 @@ class RZTrackingTests(unittest.TestCase):
                 "assert s['transport_mesh']==[32,32,32] and (wp.w3d.nx,wp.w3d.ny)==(32,32)\n"
                 "assert phi.shape[0]==25\n"
                 "np.save('self.npy',phi)")
+            # The same run with the axisymmetric wall instead of the vane scraper.
+            run("from rfq_pipeline.tracking import run_warp_tracking\n"
+                f"s=run_warp_tracking('fieldmap.h5','final_wall.npz',{dict(track, scraper='mean_profile')!r})\n"
+                "import numpy as np, warp as wp\n"
+                "assert s['scraper']=='mean_profile' and s['vane_scraper_installed']\n"
+                "assert np.isclose(wp.top.prwallz.min(),3.25e-3)\n")
             phi = np.load(root/"self.npy")
             self.assertEqual(phi.ndim, 2)                 # (r, z)
             self.assertGreater(phi[0].max(), 0.)          # positive beam on the axis
@@ -212,6 +240,47 @@ np.save('out.npy', [beam.getn(), abs(np.array(s.getphi())).max()])
             count, peak = np.load(Path(tmp)/"out.npy")
         self.assertEqual(count, 19995)
         self.assertTrue(1. < peak < 1e3)
+
+    def test_refined_child_matches_fine_grid(self):
+        # A child mesh refined 2x in r near the axis gives the radial field of a
+        # uniform grid with twice the radial cells; the coarse grid alone does not.
+        code = """
+import json, os, numpy as np, warp as wp
+from rfq_pipeline.space_charge import rz_solver, revolution_surface
+wp.top.lprntpara = False; wp.top.lpsplots = False
+beam = wp.Species(type=wp.Proton, name='p'); beam.ekin = 30000.; wp.derivqty()
+wp.top.npmax = 50000; wp.top.dt = 1e-10; wp.top.fstype = 7
+wp.w3d.nx = wp.w3d.ny = 8; wp.w3d.nz = 80
+wp.w3d.xmmin, wp.w3d.xmmax, wp.w3d.ymmin, wp.w3d.ymmax = -.01, .01, -.01, .01
+wp.w3d.zmmin, wp.w3d.zmmax = -.002, .022
+axis = np.linspace(-.01, .01, 9)
+s = rz_solver(wp, dict(json.loads(os.environ['TRACK']), sc_tolerance_v=1e-10, sc_max_iters=500),
+              axis, axis, np.linspace(-.002, .022, 81))
+z = np.linspace(0., .02, 41)
+s.installconductor(revolution_surface(wp, z, 3e-3 + 1e-3*np.sin(z*600.), .01))
+wp.package('w3d'); wp.generate()
+rng = np.random.default_rng(1); n = 50000
+rr = 1e-3*np.sqrt(rng.random(n)); th = 2*np.pi*rng.random(n)
+beam.addparticles(x=rr*np.cos(th), y=rr*np.sin(th), z=rng.uniform(.002, .018, n),
+                  vx=0., vy=0., vz=2.4e6, lallindomain=True)
+wp.top.pgroup.sw[0] = 1e4; wp.step(1)
+x, y = beam.getx(), beam.gety(); r = np.hypot(x, y)
+er = (beam.getex()*x + beam.getey()*y)/np.maximum(r, 1e-12)
+mid = abs(beam.getz() - .01) < .004
+k = np.digitize(r[mid], np.linspace(0, 1e-3, 11)) - 1
+np.save('er.npy', [er[mid][k == i].mean() for i in range(10)])
+"""
+        cases = dict(coarse=dict(solver_nx=40, solver_nz=80), fine=dict(solver_nx=80, solver_nz=80),
+                     child=dict(solver_nx=40, solver_nz=80,
+                                rz_refinement=dict(radius_m=.005, factor_r=2, factor_z=1)))
+        er = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, track in cases.items():
+                subprocess.run([sys.executable, "-c", code], cwd=tmp, check=True, timeout=90,
+                               stdout=subprocess.DEVNULL, env={**os.environ, "TRACK": json.dumps(track)})
+                er[name] = np.load(Path(tmp)/"er.npy")
+        np.testing.assert_allclose(er["child"], er["fine"], rtol=5e-3)
+        self.assertGreater(abs(er["coarse"][-1]/er["fine"][-1] - 1), .05)
 
 if __name__ == "__main__":
     unittest.main()

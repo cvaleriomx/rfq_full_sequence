@@ -84,6 +84,18 @@ def parameters(case, root):
             raise ValueError("space_charge.scraper_mesh must be two integers of at least 4")
     if case["tracking"].get("scraper", "vanes") not in ("vanes", "mean_profile"):
         raise ValueError("tracking.scraper must be vanes or mean_profile")
+    refinement = sc.get("refinement")
+    if refinement is not None:
+        if solver != "rz":
+            raise ValueError("space_charge.refinement applies only with solver rz")
+        factor = refinement.get("factor", [2, 1]) if isinstance(refinement, dict) else None
+        refined = refinement.get("radius_mm") if isinstance(refinement, dict) else None
+        if (isinstance(refined, bool) or not isinstance(refined, (int, float)) or not refined > 0
+                or not isinstance(factor, list) or len(factor) != 2
+                or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in factor)
+                or factor == [1, 1]):
+            raise ValueError("space_charge.refinement needs radius_mm > 0 and factor [r, z] of integers "
+                             "of at least 1, not both 1")
     tracking = dict(case["tracking"])
     if sc_bc != SC_DEFAULTS:
         tracking["boundaries"] = sc_bc
@@ -92,6 +104,9 @@ def parameters(case, root):
         tracking["space_charge_solver"] = solver
     if scraper_mesh is not None:
         tracking["scraper_mesh"] = list(scraper_mesh)
+    if refinement is not None:
+        tracking["rz_refinement"] = dict(radius_m=refinement["radius_mm"]*1e-3,
+                                         factor_r=factor[0], factor_z=factor[1])
     spread = float(beam.pop("energy_sigma_ev", 0))
     if spread != 0:
         tracking["energy_sigma_ev"] = spread

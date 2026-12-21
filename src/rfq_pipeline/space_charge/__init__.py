@@ -60,17 +60,34 @@ def rz_solver(wp, tracking, x_axis, y_axis, z_axis):
     """Axisymmetric self-field solve; particles, RF map and scraper stay 3D.
 
     The radial mesh keeps the transverse 3D spacing. The outer wall is the
-    largest circle inside the square field domain; particles beyond it are lost. With ``mean_profile`` a
-    grounded surface of revolution follows the mean of the four vane tips.
+    largest circle inside the square field domain; particles beyond it are lost.
+    With ``mean_profile`` a grounded surface of revolution follows the mean of
+    the four vane tips. With ``rz_refinement`` a child mesh refines the region
+    near the axis, out to the first parent node at or beyond ``radius_m``.
     """
     outer = min(-x_axis[0], x_axis[-1], -y_axis[0], y_axis[-1])
     nx = int(tracking.get("solver_nx", 32))
     nr = max(4, int(round(nx * outer / (x_axis[-1] - x_axis[0]))))
-    solver = wp.MultiGridRZ(mgtol=float(tracking.get("sc_tolerance_v", 1e-4)),
-                            mgmaxiters=int(tracking.get("sc_max_iters", 200)),
-                            nx=nr, ny=0, nz=int(tracking.get("solver_nz", 64)),
-                            xmmin=0., xmmax=float(outer), ymmin=0., ymmax=0.,
-                            zmmin=float(z_axis[0]), zmmax=float(z_axis[-1]))
+    zmin, zmax = float(z_axis[0]), float(z_axis[-1])
+    grid = dict(mgtol=float(tracking.get("sc_tolerance_v", 1e-4)),
+                mgmaxiters=int(tracking.get("sc_max_iters", 200)),
+                nx=nr, ny=0, nz=int(tracking.get("solver_nz", 64)),
+                xmmin=0., xmmax=float(outer), ymmin=0., ymmax=0., zmmin=zmin, zmmax=zmax)
+    refine = tracking.get("rz_refinement")
+    if refine:
+        import warp.field_solvers.MeshRefinement as mesh_refinement
+        # WARP's mesh refinement still calls numpy aliases removed in numpy 2.
+        for name, function in (("alltrue", np.all), ("sometrue", np.any), ("product", np.prod)):
+            if not hasattr(mesh_refinement, name):
+                setattr(mesh_refinement, name, function)
+        solver = wp.MRBlockRZ(solvergeom=wp.w3d.RZgeom, **grid)
+        cells = int(np.ceil(refine["radius_m"]*nr/outer - 1e-9))
+        if cells >= nr:
+            raise ValueError("The refined RZ region must end inside the outer self-field wall")
+        solver.addchild(mins=[0., 0., zmin], maxs=[cells*outer/nr, 0., zmax],
+                        refinement=[int(refine["factor_r"]), 1, int(refine["factor_z"])])
+    else:
+        solver = wp.MultiGridRZ(**grid)
     wp.registersolver(solver)
     # The square transport grid reaches past the RZ circle along the diagonals
     # between the vanes. A particle deposited there, far enough beyond the
@@ -85,22 +102,22 @@ def rz_solver(wp, tracking, x_axis, y_axis, z_axis):
     return solver
 
 
-def mean_profile_scraper(wp, manifest_path):
-    """Axisymmetric scraper: a particle is lost once its radius exceeds the mean
-    vane tip distance at its z, the same surface the rz self-field grounds."""
+def mean_profile_wall(wp, manifest_path):
+    """Axisymmetric scraper: particles are lost once their radius reaches the
+    mean vane tip distance at their z, the surface the rz self-field grounds.
+
+    Fills WARP's z-dependent absorbing radius top.prwallz, which the Fortran
+    particle boundary routine (stckxy3d) applies to every particle each step,
+    instead of the much slower ParticleScraper. The radius is constant over
+    each cell of WARP's Z_arrays mesh (by default the nz cells of the 3D grid)
+    and takes the profile value at the cell center. Call after generate(),
+    which sizes that mesh and fills prwallz with top.prwall.
+    """
     z, radius = mean_vane_profile(manifest_path)
-    body = float(json.loads(Path(manifest_path).read_text())["body_radius_m"])
-
-    class MeanProfileScraper(wp.Assembly):
-        def __init__(self):
-            wp.Assembly.__init__(self, v=0., condid=1, generatord=self.signed_distance)
-
-        def signed_distance(self, xcent, ycent, zcent, n, x, y, zz, distance):
-            # Positive outside the conductor, as in the swept vane scrapers.
-            distance[:] = np.maximum.reduce([np.interp(zz, z, radius) - np.hypot(x, y),
-                                             z[0] - zz, zz - z[-1]])
-
-        def getextent(self):
-            return wp.ConductorExtent([-body, -body, float(z[0])], [body, body, float(z[-1])], [0., 0., 0.])
-
-    return MeanProfileScraper()
+    top = wp.top
+    centers = top.zzmin + (np.arange(top.nzzarr + 1) + 0.5)*top.dzz
+    wall = np.array(top.prwallz, dtype=float)
+    inside = (centers >= z[0]) & (centers <= z[-1])
+    wall[inside] = np.minimum(wall[inside], np.interp(centers[inside], z, radius))
+    top.prwallz[:] = wall
+    return wall

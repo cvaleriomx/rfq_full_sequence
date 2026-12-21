@@ -155,6 +155,9 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
         # The transport grid stays 3D for the vane scraper; only the self-field is RZ.
         from ..space_charge import rz_solver
         solver = rz_solver(wp, tracking, x_axis, y_axis, z_axis)
+        for child in getattr(solver, "children", []):
+            plan["rz_child_mesh"] = [int(child.nx), int(child.nz)]
+            plan["rz_child_rmax_m"] = float(child.xmmax)
     wp.package("w3d")
     wp.generate()
     wp.top.vbeamfrm = 0.0  # generate() may reset the window to the beam speed
@@ -169,13 +172,14 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
     if tracking.get("geometry_manifest"):
         plan["scraper"] = tracking.get("scraper", "vanes")
         if plan["scraper"] == "mean_profile":
-            from ..space_charge import mean_profile_scraper
-            conductors = [mean_profile_scraper(wp, tracking["geometry_manifest"])]
+            # Fortran z-dependent absorbing radius; no ParticleScraper.
+            from ..space_charge import mean_profile_wall
+            mean_profile_wall(wp, tracking["geometry_manifest"])
         else:
             from ..geometry.warp_vanes import load_scraper_conductors
             conductors = load_scraper_conductors(
                 wp, tracking["geometry_manifest"], native=grounded or plan["rf_geometry"] == "native")
-        scraper = wp.ParticleScraper(conductors, lsavecondid=True)
+            scraper = wp.ParticleScraper(conductors, lsavecondid=True)
 
     times = np.arange(plan["steps"] + 2, dtype=float) * wp.top.dt
     signal = float(tracking["intervane_voltage_v"]) * np.cos(
@@ -233,10 +237,11 @@ def run_warp_tracking(field_path: str | Path, output_path: str | Path, tracking:
         final["pid"] = protons.getssn()
     np.savez_compressed(output_path, **final)
     if grounded or rz:
-        plan["last_sc_residual_v"] = float(solver.mgerror)
+        plan["last_sc_residual_v"] = float(max([solver.mgerror]
+                                               + [child.mgerror for child in getattr(solver, "children", [])]))
         plan["last_sc_peak_v"] = float(np.max(np.abs(solver.getphi())))
     summary = dict(plan)
-    summary["vane_scraper_installed"] = scraper is not None
+    summary["vane_scraper_installed"] = scraper is not None or plan.get("scraper") == "mean_profile"
     summary.update({"surviving_particles": int(len(final["x_m"])), "output": str(output_path)})
     output_path.with_suffix(".json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
