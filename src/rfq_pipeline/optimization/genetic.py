@@ -3,10 +3,14 @@
 1. Every candidate: TRANSOPTR design. Its energy, phase, envelope and surface
    field decide feasibility.
 2. Every feasible candidate: geometry and a Warp field, then an on-axis CW
-   scan through the 3D axial field. Objectives are that capture (maximized)
-   and the length (minimized). The two-term scan is recorded for comparison
-   only: on MIRFQ1 it ranked designs opposite to the Warp field.
-3. The best few on the Pareto front: the standard tracking and analysis.
+   scan through the 3D axial field. The two-term scan is recorded for
+   comparison only: on MIRFQ1 it ranked designs opposite to the Warp field.
+3. With search_tracking enabled, every feasible candidate is also tracked in
+   CW through the search field, usually with the axisymmetric RZ self-field.
+   The capture objective is then that tracked capture instead of the on-axis
+   scan.
+4. Objectives: capture (maximized) and length (minimized). The best few on
+   the Pareto front get the standard tracking and analysis.
 
 Every design, geometry, field and run reuses the hashed folders of the
 standard workflow, so repeating a search with the same seed is fast.
@@ -33,6 +37,7 @@ from rfq_transop_design.longitudinal import map_axis, scan
 from rfq_transop_design.sections import SCHEDULE_DEFAULTS
 
 from ..case import load_case
+from ..diagnostics.analysis import LONGITUDINAL
 from ..workflow import completed, launch, metadata, new_run, plan, save
 from . import nsga2
 
@@ -49,6 +54,7 @@ DEFAULTS = dict(
     constraints=dict(max_occupancy=1., max_kilpatrick=1.8, field_enhancement=1.36,
                      max_length_m=None),
     search_field=dict(mesh=[48, 48, 4640], workers=3),
+    search_tracking=dict(enabled=False, workers=6, overrides={}, keep_runs_off_front=False),
     promotion=dict(count=3, workers=4, include_baseline=True),
     candidate_overrides={},
     cleanup=dict(off_front=True),
@@ -211,10 +217,11 @@ def violation(record, limits):
 
 
 def objectives(record):
-    # Infeasible designs have no Warp field; constrained domination ranks them by violation.
-    if record["status"] != "ok" or "capture_warp_axis_pct" not in record:
+    # Infeasible designs have no capture; constrained domination ranks them by violation.
+    capture = record.get("capture_objective_pct")
+    if record["status"] != "ok" or capture is None or not np.isfinite(capture):
         return np.array([np.inf, np.inf])
-    return np.array([-record["capture_warp_axis_pct"], record["length_m"]])
+    return np.array([-capture, record["length_m"]])
 
 
 def warp_capture(root, case, settings, tolerance):
@@ -275,8 +282,26 @@ def short(exc):
     return (str(exc).splitlines() or [type(exc).__name__])[0][:300]
 
 
-def evaluate(root, case, field_case, settings, tolerance, gate):
-    """Design every candidate; solve the Warp field only for feasible ones."""
+def search_track(root, case, length_m, out, name):
+    """CW tracking of one feasible design through its search field."""
+    path = out/"search_cases"/f"{name}.yaml"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(yaml.safe_dump(fit_planes(case, length_m), sort_keys=False))
+    logs = out/"search_tracking"
+    logs.mkdir(exist_ok=True)
+    result = track(root, path, logs/f"{name}.log")
+    if result["track_status"] != "ok":
+        raise RuntimeError(result["track_error"])
+    return {f"search_{k}": v for k, v in result.items() if k != "track_status"}
+
+
+def evaluate(root, case, field_case, settings, tolerance, gate, track_case=None,
+             track_gate=None, out=None):
+    """Design every candidate; solve the Warp field only for feasible ones.
+
+    With track_case, feasible designs are also tracked through the search
+    field and that capture becomes the objective.
+    """
     try:
         stages, _ = plan(root, case)
     except Exception as exc:
@@ -295,6 +320,16 @@ def evaluate(root, case, field_case, settings, tolerance, gate):
                 record.update(warp_capture(root, field_case, settings, tolerance))
         except Exception as exc:
             record.update(status="failed", error="field: "+short(exc))
+            return record
+        if track_case is None:
+            record["capture_objective_pct"] = record["capture_warp_axis_pct"]
+            return record
+        try:
+            with track_gate:
+                record.update(search_track(root, track_case, record["length_m"], out, folder.name))
+            record["capture_objective_pct"] = record["search_capture_pct"]
+        except Exception as exc:
+            record.update(status="failed", error="tracking: "+short(exc))
     return record
 
 
@@ -305,6 +340,9 @@ class Search:
         self.records, self.cache = [], {}
         self.gate = BoundedSemaphore(max(1, settings["search_field"]["workers"]))
         self.field = {"external_field": {"mesh": list(settings["search_field"]["mesh"])}}
+        tracking = settings["search_tracking"]
+        self.tracking = merge(self.field, tracking["overrides"]) if tracking["enabled"] else None
+        self.track_gate = BoundedSemaphore(max(1, tracking["workers"]))
 
     def evaluate(self, U, generation):
         """Evaluate a batch, running each distinct design once."""
@@ -314,8 +352,10 @@ class Search:
             for v in values:
                 if v not in self.cache and v not in jobs:
                     case = self.genes.apply(v)
+                    track_case = None if self.tracking is None else merge(case, self.tracking)
                     jobs[v] = pool.submit(evaluate, self.root, case, merge(case, self.field),
-                                          self.settings, self.tolerance, self.gate)
+                                          self.settings, self.tolerance, self.gate,
+                                          track_case, self.track_gate, self.out)
             for v, job in jobs.items():
                 self.cache[v] = job.result()
         batch = []
@@ -376,8 +416,9 @@ class Search:
             history.append(row)
             pd.DataFrame(history).to_csv(self.out/"generations.csv", index=False)
             pd.DataFrame({"id": ids, "violation": G}).to_csv(self.out/"population.csv", index=False)
+            kind = "tracked" if self.tracking is not None else "on-axis Warp"
             best = "none feasible" if row["best_capture_pct"] is None else (
-                f"best Warp capture {row['best_capture_pct']:.1f} %, shortest {row['shortest_m']:.3f} m")
+                f"best {kind} capture {row['best_capture_pct']:.1f} %, shortest {row['shortest_m']:.3f} m")
             print(f"Generation {generation+1}/{s['generations']}: {row['feasible']}/{n} feasible, "
                   f"{best}, {row['seconds']:.0f} s", flush=True)
         return self.front()
@@ -428,7 +469,8 @@ def track(root, path, log):
     run = Path(lines[-1].strip())
     exit_plane = json.loads((run/"summary.json").read_text())["planes"][-1]
     return dict(track_status="ok", run=str(run), capture_pct=exit_plane["capture_pct"],
-                transmission_pct=exit_plane["transmission_pct"])
+                transmission_pct=exit_plane["transmission_pct"],
+                **{k: exit_plane.get(k) for k in LONGITUDINAL})
 
 
 def parallel(function, items, workers):
@@ -440,13 +482,33 @@ def choose(front, baseline, promotion):
     """The highest Warp captures on the front, then the baseline if requested."""
     if not promotion["count"]:
         return []
-    ranked = front.sort_values(["capture_warp_axis_pct", "length_m"], ascending=[False, True])
+    ranked = front.sort_values(["capture_objective_pct", "length_m"], ascending=[False, True])
     rows = [dict(label=f"rank_{i+1:02d}_id{r['id']}", **r)
             for i, r in enumerate(ranked.head(promotion["count"]).to_dict("records"))]
     chosen = {r["design"] for r in rows}
     if promotion["include_baseline"] and baseline["violation"] == 0 and baseline["design"] not in chosen:
         rows.append(dict(baseline, label="baseline"))
     return rows
+
+
+def clear_search_runs(records, keep):
+    """Delete the crossing tables of tracked search runs off the final front.
+
+    Their summary, validation table, figures and logs stay; about 27 of the
+    29 MB of an RZ run are the crossing tables.
+    """
+    kept = {r.get("search_run") for r in keep}
+    freed = runs = 0
+    for run in {r.get("search_run") for r in records} - kept:
+        if not isinstance(run, str):
+            continue
+        for name in ("crossings.csv", "entrance_groups.csv"):
+            path = Path(run)/name
+            if path.exists():
+                freed += path.stat().st_size
+                path.unlink()
+        runs += 1
+    return dict(search_runs=runs, freed_gb=round(freed/1e9, 2))
 
 
 def plot(out, records, front):
@@ -457,25 +519,29 @@ def plot(out, records, front):
     table = pd.DataFrame(records)
     ok = table[table.violation == 0]
     bad = table[(table.violation > 0) & (table.status == "ok")]
+    tracked = "search_capture_pct" in table
+    label = "Tracked capture, search field [%]" if tracked else "On-axis capture, Warp field [%]"
     fig, axes = plt.subplots(1, 2, figsize=(13, 5))
     ax = axes[0]
-    points = ax.scatter(ok.length_m, ok.capture_warp_axis_pct, c=ok.generation, cmap="viridis", s=18)
+    points = ax.scatter(ok.length_m, ok.capture_objective_pct, c=ok.generation, cmap="viridis", s=18)
     fig.colorbar(points, ax=ax, label="Generation")
     if len(front):
-        ax.plot(front.length_m, front.capture_warp_axis_pct, "-o", c="C3", mfc="none", label="Pareto front")
+        ax.plot(front.length_m, front.capture_objective_pct, "-o", c="C3", mfc="none", label="Pareto front")
     base = table.iloc[0]
     if base.violation == 0:
-        ax.plot(base.length_m, base.capture_warp_axis_pct, "*", c="k", ms=14, label="Baseline")
+        ax.plot(base.length_m, base.capture_objective_pct, "*", c="k", ms=14, label="Baseline")
     ax.set_xlabel("RFQ length [m]")
-    ax.set_ylabel("On-axis capture, Warp field [%]")
+    ax.set_ylabel(label)
     ax.set_title(f"{len(ok)} feasible, {len(bad)} infeasible designs")
     ax.legend()
     ax = axes[1]
-    ax.scatter(ok.capture_two_term_pct, ok.capture_warp_axis_pct, c=ok.generation, cmap="viridis", s=18)
+    x, xlabel = (("capture_warp_axis_pct", "On-axis capture, Warp field [%]") if tracked else
+                 ("capture_two_term_pct", "On-axis capture, two-term field [%]"))
+    ax.scatter(ok[x], ok.capture_objective_pct, c=ok.generation, cmap="viridis", s=18)
     if base.violation == 0:
-        ax.plot(base.capture_two_term_pct, base.capture_warp_axis_pct, "*", c="k", ms=14)
-    ax.set_xlabel("On-axis capture, two-term field [%]")
-    ax.set_ylabel("On-axis capture, Warp field [%]")
+        ax.plot(base[x], base.capture_objective_pct, "*", c="k", ms=14)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(label)
     ax.set_title("Model agreement on feasible designs")
     fig.tight_layout()
     fig.savefig(out/"pareto.png", dpi=150)
@@ -517,11 +583,15 @@ def optimize(root, case_path, settings_path):
             tracked.to_csv(out/"tracking.csv", index=False)
             summary["tracked"] = tracked[[c for c in (
                 "label", "length_m", "capture_two_term_pct", "capture_warp_axis_pct",
+                "search_capture_pct", "search_transmission_pct", "search_phase_rms_deg",
+                "search_eps_long_rms_deg_keV", "phase_rms_deg", "eps_long_rms_deg_keV",
                 "track_status", "capture_pct", "transmission_pct", "run") if c in tracked]].to_dict("records")
         plot(out, search.records, front)
         if settings["cleanup"]["off_front"]:
-            summary["cleanup"] = clear_off_front(out.parent.parent, search.records,
-                                                 front.to_dict("records")+[search.records[0]])
+            keep = front.to_dict("records")+[search.records[0]]
+            summary["cleanup"] = clear_off_front(out.parent.parent, search.records, keep)
+            if not settings["search_tracking"]["keep_runs_off_front"]:
+                summary["cleanup"].update(clear_search_runs(search.records, keep))
             print(f"Cleanup: {summary['cleanup']}", flush=True)
         save(out/"summary.json", summary)
         info["status"] = "complete"

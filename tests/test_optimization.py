@@ -11,7 +11,7 @@ from rfq_pipeline.case import load_case
 from rfq_pipeline.optimization import nsga2
 from rfq_pipeline.optimization.genetic import (
     FAILED, Genes, Search, choose, clear_off_front, fit_planes, kilpatrick_mv_per_m, load_settings,
-    merge, violation)
+    merge, objectives, violation)
 from rfq_pipeline.workflow import plan
 from rfq_transop_design.design_rfq import default_config
 from rfq_transop_design.sections import stage_schedule
@@ -175,17 +175,19 @@ class SearchTests(unittest.TestCase):
         genes = Genes(settings["genes"], base)
         calls = []
 
-        def fake(root, case, field_case, settings, tolerance, gate):
+        def fake(root, case, field_case, settings, tolerance, gate, track_case, track_gate, out):
             v, s = case["rf"]["vane_voltage_kv"], case["sections"]
             calls.append(repr((case["rf"], sorted(s.items()))))
             self.assertEqual(field_case["external_field"]["mesh"], [48, 48, 4640])
             self.assertEqual(case["external_field"]["mesh"], base["external_field"]["mesh"])
+            self.assertIsNone(track_case)  # search_tracking is off in mirfq1_ga.yaml
             record = dict(design=str(len(calls)), status="ok", error="",
                           capture_two_term_pct=90-s.get("m_acc", 1.8)*10, length_m=v/20,
                           energy_mev=1., energy_target_mev=1., target_reached=True,
                           phase_passed=True, max_occupancy=.5, kilpatrick=v/40)
             if v/40 <= 1.8:  # like evaluate(): only feasible designs get a Warp capture
                 record["capture_warp_axis_pct"] = 50+s.get("m_acc", 1.8)*10
+                record["capture_objective_pct"] = record["capture_warp_axis_pct"]
             return record
 
         with TemporaryDirectory() as tmp, patch(
@@ -211,6 +213,82 @@ class SearchTests(unittest.TestCase):
         top = front.sort_values("capture_warp_axis_pct").iloc[-1].to_dict()
         again = choose(front, top, dict(count=1, include_baseline=True))
         self.assertEqual(len(again), 1)  # a baseline already ranked first is tracked once
+
+
+class SearchTrackingTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = load_settings(ROOT/"configs/mirfq1_ga.yaml")
+        self.metrics = dict(status="ok", error="", capture_two_term_pct=80., length_m=2.4,
+                            cells=130, energy_mev=1., energy_target_mev=1., target_reached=True,
+                            phase_passed=True, max_occupancy=.5, a_min_mm=3., surface_field_mv_m=20.,
+                            kilpatrick=1.5)
+
+    def run_evaluate(self, track_case, tracked=None, error=None):
+        from threading import BoundedSemaphore
+        from rfq_pipeline.optimization import genetic
+        stages = [("design", Path("/x/abc"), {}, Path("/x/abc/design.yaml"))]
+        seen = {}
+
+        def fake_track(root, case, length_m, out, name):
+            seen.update(case=case, length_m=length_m, name=name)
+            if error:
+                raise RuntimeError(error)
+            return tracked
+
+        with patch.object(genetic, "plan", return_value=(stages, None)), \
+                patch.object(genetic, "completed", return_value=True), \
+                patch.object(genetic, "design_metrics", return_value=dict(self.metrics)), \
+                patch.object(genetic, "warp_capture", return_value=dict(field="f", capture_warp_axis_pct=95.)), \
+                patch.object(genetic, "search_track", fake_track), \
+                patch.object(Path, "exists", return_value=True):
+            record = genetic.evaluate(ROOT, {}, {}, self.settings, .05, BoundedSemaphore(1),
+                                      track_case, BoundedSemaphore(1), Path("/out"))
+        return record, seen
+
+    def test_axis_capture_is_the_objective_without_tracking(self):
+        record, seen = self.run_evaluate(None)
+        self.assertEqual(record["capture_objective_pct"], 95.)
+        self.assertEqual(seen, {})
+
+    def test_tracked_capture_is_the_objective(self):
+        record, seen = self.run_evaluate({"tracking": {}}, dict(search_capture_pct=60., search_run="/r"))
+        self.assertEqual(record["capture_objective_pct"], 60.)
+        self.assertEqual(record["capture_warp_axis_pct"], 95.)
+        self.assertEqual((seen["length_m"], seen["name"]), (2.4, "abc"))
+        self.assertEqual(objectives(record).tolist(), [-60., 2.4])
+
+    def test_failed_tracking_makes_the_design_infeasible(self):
+        record, _ = self.run_evaluate({"tracking": {}}, error="boom")
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("tracking: boom", record["error"])
+        self.assertTrue(np.isinf(objectives(record)).all())
+        self.assertGreater(violation(record, self.settings["constraints"]), 0)
+
+    def test_search_merges_the_tracking_overrides(self):
+        settings = merge(self.settings, dict(search_tracking=dict(
+            enabled=True, overrides=dict(space_charge=dict(enabled=True, solver="rz")))))
+        base = yaml.safe_load((ROOT/"configs/mirfq1.yaml").read_text())
+        with TemporaryDirectory() as tmp:
+            search = Search(ROOT, base, Genes(settings["genes"], base), settings, Path(tmp))
+        self.assertEqual(search.tracking["external_field"]["mesh"], [48, 48, 4640])
+        self.assertEqual(search.tracking["space_charge"], dict(enabled=True, solver="rz"))
+
+    def test_clears_crossings_of_search_runs_off_front(self):
+        from rfq_pipeline.optimization.genetic import clear_search_runs
+        with TemporaryDirectory() as tmp:
+            runs = []
+            for name in ("a", "b"):
+                run = Path(tmp)/name
+                run.mkdir()
+                for f in ("crossings.csv", "entrance_groups.csv", "summary.json"):
+                    (run/f).write_text("x"*10)
+                runs.append(dict(search_run=str(run)))
+            result = clear_search_runs(runs+[dict(search_run=None)], [runs[0]])
+            self.assertEqual(result["search_runs"], 1)
+            self.assertTrue((Path(tmp)/"a/crossings.csv").exists())
+            self.assertFalse((Path(tmp)/"b/crossings.csv").exists())
+            self.assertFalse((Path(tmp)/"b/entrance_groups.csv").exists())
+            self.assertTrue((Path(tmp)/"b/summary.json").exists())
 
 
 class CleanupTests(unittest.TestCase):

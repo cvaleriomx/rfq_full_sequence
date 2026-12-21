@@ -1,0 +1,92 @@
+# NSGA-II search over the MIRFQ1 design with space charge in the loop.
+# Run: python run_rfq.py mirfq1.yaml --optimize mirfq1_ga_rz.yaml
+#
+# 1. TRANSOPTR designs every candidate and decides feasibility.
+# 2. Warp solves the 48 × 48 × 4640 field of every feasible design and scans
+#    the axis (recorded, no longer the objective).
+# 3. Every feasible design is tracked in CW, 10 mA, through that field with the
+#    axisymmetric RZ self-field (mesh 64, 30 000 particles, 50 steps per period).
+#    That capture and the length are the objectives.
+# 4. The best designs on the front, and the baseline, are tracked in 3D with
+#    the 3D self-field and native vanes at 50 steps per period.
+# Study basis: outputs/MIRFQ1/optimization/run_002/carga_espacial_rz and
+# convergencia_pasos.
+
+seed: 2026
+population: 24
+generations: 15
+workers: 8            # simultaneous candidates (TRANSOPTR, then field and tracking)
+
+crossover: {probability: 0.9, eta: 15}
+mutation: {eta: 20}
+
+# Same genes as mirfq1_ga.yaml, so the TRANSOPTR designs of run_002 are reused.
+genes:
+  rf.vane_voltage_kv: {scale: [0.8, 1.5]}
+  sections.rm_cells: [3, 8]
+  sections.rm_entrance_aperture_cm: [0.9, 1.5]
+  sections.B_rm: [5.0, 11.0]
+  sections.ms_cells_after_rm: [8, 40]
+  sections.phi_ms_deg: [-90.0, -80.0]
+  sections.m_sh: [1.02, 1.20]
+  sections.B_peak: [8.0, 15.0]
+  sections.mb_cells: [20, 90]
+  sections.m_mb: [1.10, 1.60]
+  sections.phi_mb_deg: [-60.0, -35.0]
+  sections.mba_cells: [10, 50]
+  sections.B_acc: [6.0, 13.0]
+  sections.m_acc: [1.5, 2.2]
+  sections.phi_acc_deg: [-40.0, -20.0]
+
+objective:            # on-axis scan, recorded for comparison
+  phase_samples: 360
+  energy_samples: 3
+  energy_half_range_ev: 1500
+
+constraints:
+  max_occupancy: 1.0
+  max_kilpatrick: 1.8
+  field_enhancement: 1.36
+  max_length_m: null
+
+search_field:
+  mesh: [48, 48, 4640]
+  workers: 3
+
+# Merged over candidate_overrides and the search field mesh for the search runs.
+search_tracking:
+  enabled: true
+  workers: 6          # about 1 GB and one core each, 4–8 min
+  keep_runs_off_front: false   # off-front runs keep summary and figures, not crossings
+  overrides:
+    space_charge:
+      solver: rz
+      vanes: mean_profile
+      mesh: [64, 64, 4200]
+    tracking:
+      scraper: mean_profile
+      particles_per_step: 120
+
+promotion:
+  count: 3
+  workers: 4
+  include_baseline: true
+
+cleanup:
+  off_front: true
+
+# Every candidate, search and promotion: native vanes, 10 mA, 50 steps per period.
+# The promoted runs use the 3D self-field (mesh 32) with 3000 particles.
+candidate_overrides:
+  geometry:
+    method: native
+  external_field:
+    mesh: [96, 96, 4640]
+  space_charge:
+    enabled: true
+    vanes: native
+  tracking:
+    particles_per_step: 12
+    steps_per_period: 50
+    injection_periods: 5
+    step_fraction_of_field_dz: 1.0

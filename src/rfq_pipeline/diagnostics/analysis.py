@@ -10,6 +10,33 @@ from ..continuous import E_CHARGE
 from ..tracking import LIGHT_SPEED_MPS, PROTON_REST_ENERGY_EV
 
 
+LONGITUDINAL = ("phase_center_deg", "phase_rms_deg", "phase_90_deg",
+                "energy_rms_keV", "energy_90_keV", "eps_long_rms_deg_keV")
+
+
+def longitudinal(phase_deg, energy_mev):
+    """Widths in RF phase and energy of one bunch, and its RMS emittance.
+
+    Phases are taken about their circular mean, so a bunch that straddles
+    0/360 degrees stays whole. The 90 % values are the half widths about the
+    mean that hold 90 % of the particles. The emittance is
+    sqrt(<dphi²><dW²> - <dphi dW>²) in degrees of the RF period times keV.
+    """
+    phase, energy = np.asarray(phase_deg, float), np.asarray(energy_mev, float)
+    if len(phase) < 2:
+        return dict.fromkeys(LONGITUDINAL)
+    center = np.angle(np.exp(1j*np.deg2rad(phase)).mean(), deg=True) % 360
+    dphi = (phase - center + 180) % 360 - 180
+    dphi -= dphi.mean()
+    dw = 1000*(energy - energy.mean())
+    cov = np.cov(dphi, dw, bias=True)
+    return dict(phase_center_deg=float(center), phase_rms_deg=float(np.sqrt(cov[0, 0])),
+                phase_90_deg=float(np.percentile(abs(dphi), 90)),
+                energy_rms_keV=float(np.sqrt(cov[1, 1])),
+                energy_90_keV=float(np.percentile(abs(dw), 90)),
+                eps_long_rms_deg_keV=float(np.sqrt(max(np.linalg.det(cov), 0.))))
+
+
 def analyze(folder):
     case = yaml.safe_load((folder / "config.yaml").read_text())
     cfg = json.loads((folder / "particles_final.json").read_text())
@@ -39,6 +66,7 @@ def analyze(folder):
                          B1=abs(np.exp(1j*np.deg2rad(first.phase_deg)).mean()) if len(first) else None,
                          K_median_MeV=energy.median(), K_max_MeV=energy.max(),
                          captured_median_MeV=captured.energy.median(),
+                         **longitudinal(captured.phase_deg, captured.energy),
                          first=first.period.min(), last=first.period.max()))
     result = pd.DataFrame(rows)
     result.to_csv(folder / "validation.csv", index=False)

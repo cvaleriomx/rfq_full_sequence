@@ -30,6 +30,39 @@ The scan is the one `--stability` uses ([longitudinal.py](../rfq_transop_design/
 It has no transverse motion or space charge.
 `search_field.mesh` sets the search field. The tracked candidates use the case mesh.
 
+## Space charge in the search
+
+With `search_tracking.enabled: true`, every feasible design is also tracked in
+CW through its search field, and that exit capture replaces the on-axis scan as
+the capture objective. The scan is still recorded as `capture_warp_axis_pct`.
+[configs/mirfq1_ga_rz.yaml](../configs/mirfq1_ga_rz.yaml) uses this:
+
+```bash
+python run_rfq.py mirfq1.yaml --optimize mirfq1_ga_rz.yaml
+```
+
+| Step | Applied to | Cost per design | Result |
+|---|---|---|---|
+| TRANSOPTR design | Every candidate | About 70 s | Feasibility |
+| Warp field and on-axis scan | Feasible candidates | About 90 s with native vanes | Recorded axis capture |
+| RZ tracking, 10 mA | Feasible candidates | 4–8 min, one core, about 1 GB | Capture objective, transmission, exit phase width and longitudinal emittance |
+| 3D tracking, 10 mA | Promoted designs and the baseline | 8–14 h | Final results |
+
+`search_tracking.overrides` is merged over `candidate_overrides` and the search
+field mesh. In `mirfq1_ga_rz.yaml` it selects the axisymmetric self-field
+(`space_charge.solver: rz`, mesh 64), the mean vane profile as wall and
+30 000 particles. On MIRFQ1, mesh 64 gives the capture of the converged meshes
+within about one point but underestimates the transverse emittance by about
+25 % (study in `outputs/MIRFQ1/optimization/run_002/carga_espacial_rz/`). `search_tracking.workers` bounds the
+simultaneous runs. A design whose tracking fails is infeasible.
+
+Each search run gets the usual `outputs/<project>/runs/run_NNN/` folder. Its
+case is in `search_cases/<design>.yaml` and its log in
+`search_tracking/<design>.log`. The record columns start with `search_`, for
+example `search_capture_pct` and `search_run`. Unless
+`keep_runs_off_front` is true, the cleanup deletes the crossing tables of the
+search runs off the final front; their summaries and figures stay.
+
 **The search uses the Warp field because the two-term field ranked designs
 in the wrong order.** In a test of five MIRFQ1 designs at 96 × 96 × 4640, the
 baseline scored lowest with the two-term field and highest with Warp:
@@ -49,7 +82,8 @@ compares the two models across the search.
 
 ## Objectives and constraints
 
-NSGA-II maximizes the Warp capture and minimizes the RFQ length. The result
+NSGA-II maximizes the capture and minimizes the RFQ length. The capture is
+the on-axis Warp scan, or the tracked capture when `search_tracking` is enabled. The result
 is a front of compromises, not a single winner. TRANSOPTR decides feasibility.
 Only feasible designs receive a Warp field. A design is feasible when all of
 these hold:
@@ -109,7 +143,8 @@ Each search creates `outputs/<project>/optimization/run_NNN/`:
 | `population.csv` | The final population |
 | `pareto_front.csv` | Nondominated feasible designs over the whole search |
 | `candidates/*.yaml` | Complete case files for the tracked designs |
-| `tracking.csv`, `tracking/*.log` | Tracked runs, exit transmission and capture |
+| `tracking.csv`, `tracking/*.log` | Tracked runs: exit transmission, capture, phase width and longitudinal emittance |
+| `search_cases/`, `search_tracking/` | Case files and logs of the search tracking, when enabled |
 | `pareto.png` | Search front with the baseline, and two-term against Warp capture |
 | `summary.json` | Counts, baseline metrics, tracked results and what the cleanup deleted |
 

@@ -86,7 +86,7 @@ increasing z values and cover the full comparison domain.
 | `particles_final.json` | Sampling, number injected, field bounds, survivor and crossing counts, self-field diagnostics when enabled |
 | `crossings.csv` | One record per detected crossing, including reverse crossings |
 | `crossings.png` | Raw current and forward phase histograms when events exist |
-| `validation.csv`, `summary.json` | Per-plane measures after analysis |
+| `validation.csv`, `summary.json` | Per-plane measures after analysis. For the captured particles: phase centre, RMS and 90 % half width (`phase_*_deg`), energy RMS and 90 % half width (`energy_*_keV`), and the RMS longitudinal emittance in degrees of the RF period times keV (`eps_long_rms_deg_keV`) |
 | `figures/validation.png` | Smoothed current, phases, bunching and last-plane phase–energy scatter |
 | `matching.json` | Fitted entrance Twiss parameters and mismatch when matching is enabled |
 | `populations.csv`, `entrance_groups.csv` | Exit-conditioned statistics and first-plane particle labels |
